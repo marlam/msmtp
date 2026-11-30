@@ -4125,6 +4125,15 @@ int main(int argc, char *argv[])
             goto exit;
         }
     }
+    if (conf.sendmail && account->from_full_name)
+    {
+        if (expand_from(&(account->from_full_name), envelope_from, &errstr) != CONF_EOK)
+        {
+            print_error("%s", sanitize_string(errstr));
+            error_code = EX_CONFIG;
+            goto exit;
+        }
+    }
     if (conf.sendmail && account->auto_from /* obsolete */)
     {
         free(account->from);

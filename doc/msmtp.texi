@@ -409,7 +409,8 @@ This allows a variety of envelope-from addresses given with the @samp{--from} op
 @anchor{from_full_name}
 @item from_full_name @var{name}
 @cmindex from_full_name
-Set a full name to be used in a From header if msmtp adds one. @xref{set_from_header}.
+Set a full name to be used in a From header if msmtp adds one. @xref{set_from_header}.@*
+The same substitution patterns as for the @ref{from} command are supported.
 @anchor{allow_from_override}
 @item allow_from_override (on|off)
 By default, the @ref{--from} option overrides the @ref{from} command.

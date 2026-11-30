@@ -10,7 +10,7 @@
 .\" under the terms of the GNU Free Documentation License, Version 1.2 or
 .\" any later version published by the Free Software Foundation; with no
 .\" Invariant Sections, no Front-Cover Texts, and no Back-Cover Texts.
-.TH MSMTP 1 2026-10
+.TH MSMTP 1 2026-11
 .SH NAME
 msmtp \- An SMTP client
 .SH SYNOPSIS
@@ -607,6 +607,8 @@ This allows a variety of envelope-from addresses given with the \fI\-\-from\fP o
 .IP "from_full_name \fIname\fP"
 Set a full name to be used in a From header if msmtp adds one.
 See the \fBset_from_header\fP command.
+.br
+The same substitution patterns as for the \fBfrom\fP command are supported.
 .IP "allow_from_override (\fIon\fP|\fIoff\fP)
 By default, the \fI\-\-from\fP option overrides the \fBfrom\fP command.
 Set to \fIoff\fP to disable this.

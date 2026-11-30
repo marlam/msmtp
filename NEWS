@@ -1,3 +1,7 @@
+Version 1.8.35:
+- The -F option and from_full_name command now support the same substitution
+  patterns that --from/from support.
+
 Version 1.8.34:
 - No significant changes.
 

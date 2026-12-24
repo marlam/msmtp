@@ -974,7 +974,7 @@ int smtp_auth_oauthbearer(smtp_server_t *srv,
         if (status == 334)
         {
             list_xfree(msg, free);
-            if ((e = smtp_send_cmd(srv, errstr, "")) != SMTP_EOK)
+            if ((e = smtp_send_cmd(srv, errstr, "%s", "")) != SMTP_EOK)
             {
                 return e;
             }
@@ -1057,7 +1057,7 @@ int smtp_auth_xoauth2(smtp_server_t *srv,
         if (status == 334)
         {
             list_xfree(msg, free);
-            if ((e = smtp_send_cmd(srv, errstr, "")) != SMTP_EOK)
+            if ((e = smtp_send_cmd(srv, errstr, "%s", "")) != SMTP_EOK)
             {
                 return e;
             }
@@ -1524,7 +1524,7 @@ int smtp_auth(smtp_server_t *srv,
      * response before we get 235. */
     if (strcmp(auth_mech, "DIGEST-MD5") == 0 && strncmp(inbuf, "235 ", 4) != 0)
     {
-        if ((e = smtp_send_cmd(srv, errstr, "")) != SMTP_EOK)
+        if ((e = smtp_send_cmd(srv, errstr, "%s", "")) != SMTP_EOK)
         {
             return e;
         }

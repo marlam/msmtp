@@ -85,7 +85,7 @@ parse_netrc (const char *file)
     char buf[POPBUFSIZE+1], *p, *tok;
     const char *premature_token;
     netrc_entry *current, *retval;
-    int ln;
+    /* int ln; */
 
     /* The latest token we've seen in the file. */
     enum
@@ -103,13 +103,13 @@ parse_netrc (const char *file)
     }
 
     /* Initialize the file data. */
-    ln = 0;
+    /* ln = 0; */
     premature_token = NULL;
 
     /* While there are lines in the file... */
     while (fgets(buf, sizeof(buf) - 1, fp))
     {
-	ln++;
+	/* ln++; */
 
 	/* Strip trailing CRLF */
 	for (p = buf + strlen(buf) - 1; (p >= buf) && isspace((unsigned char)*p); p--)

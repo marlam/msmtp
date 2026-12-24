@@ -62,12 +62,13 @@
 static const SecretSchema *get_schema(void)
 {
     static const SecretSchema schema = {
-        "de.marlam." PACKAGE_NAME ".password", SECRET_SCHEMA_DONT_MATCH_NAME,
-        {
-            {  "host", SECRET_SCHEMA_ATTRIBUTE_STRING },
-            {  "service", SECRET_SCHEMA_ATTRIBUTE_STRING },
-            {  "user", SECRET_SCHEMA_ATTRIBUTE_STRING },
-            {  "NULL", 0 },
+        .name = "de.marlam." PACKAGE_NAME ".password",
+        .flags = SECRET_SCHEMA_DONT_MATCH_NAME,
+        .attributes = {
+            { "host", SECRET_SCHEMA_ATTRIBUTE_STRING },
+            { "service", SECRET_SCHEMA_ATTRIBUTE_STRING },
+            { "user", SECRET_SCHEMA_ATTRIBUTE_STRING },
+            { NULL, 0 },
         }
     };
     return &schema;

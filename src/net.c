@@ -1082,8 +1082,8 @@ char* net_get_srv_query(const char *domain0, const char *service)
     size_t query_len = 1 /* '_' */ + service_len + 6 /* "._tcp." */ + domain_len;
     char* query = xmalloc(query_len + 1);
     query[0] = '_';
-    strncpy(query + 1, service, service_len);
-    strncpy(query + 1 + service_len, "._tcp.", 6);
+    memcpy(query + 1, service, service_len);
+    memcpy(query + 1 + service_len, "._tcp.", 6);
     strcpy(query + 1 + service_len + 6, domain);
 #ifdef HAVE_LIBIDN
     free(domain);

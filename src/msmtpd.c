@@ -903,6 +903,9 @@ int main(int argc, char* argv[])
         sa.sa_flags = SA_NOCLDSTOP | SA_SIGINFO | SA_RESTART; /* SA_RESTART: restart accept() after SIGCHLD */
         sa.sa_sigaction = sigchld_action;
         sigaction(SIGCHLD, &sa, NULL); /* cannot fail */
+        sigset_t sigchld_set;
+        sigemptyset(&sigchld_set);
+        sigaddset(&sigchld_set, SIGCHLD);
 
         /* Accept connection */
         for (;;) {
@@ -946,7 +949,11 @@ int main(int argc, char* argv[])
                 /* Parent process */
                 close(conn_fd);
                 if (pid > 0) {
+                    /* The signal handler must not run in the middle of the increment,
+                     * otherwise its decrement gets lost */
+                    sigprocmask(SIG_BLOCK, &sigchld_set, NULL);
                     active_sessions_count++;
+                    sigprocmask(SIG_UNBLOCK, &sigchld_set, NULL);
                 } else {
                     fprintf(stderr, "%s: fork failed: %s\n", argv[0], strerror(errno));
                     ret = exit_not_running;

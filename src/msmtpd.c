@@ -884,7 +884,7 @@ int main(int argc, char* argv[])
             ret = exit_not_running;
             goto exit;
         }
-        if (listen(listen_fd, 128) < 0) {
+        if (listen(listen_fd, MAX_ACTIVE_SESSIONS + 8) < 0) {
             fprintf(stderr, "%s: cannot listen on socket: %s\n", argv[0], strerror(errno));
             ret = exit_not_running;
             goto exit;

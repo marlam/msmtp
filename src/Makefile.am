@@ -26,9 +26,6 @@ endif
 if HAVE_GNUTLS
 msmtp_SOURCES += mtls-gnutls.c
 endif
-if HAVE_OPENSSL
-msmtp_SOURCES += mtls-openssl.c
-endif
 if HAVE_LIBTLS
 msmtp_SOURCES += mtls-libtls.c
 endif

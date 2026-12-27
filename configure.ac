@@ -94,35 +94,26 @@ have_tls="no"
 tls_lib="none"
 want_tls="yes"
 want_gnutls="yes"
-want_openssl="no"
 want_libtls="no"
 tls_CFLAGS=""
 tls_LIBS=""
 with_ssl_was_used=no
-AC_ARG_WITH([tls], [AS_HELP_STRING([--with-tls=[gnutls|openssl|libtls|no]],
-    [TLS support: GnuTLS (default), OpenSSL (discouraged), libtls, or none.])],
+AC_ARG_WITH([tls], [AS_HELP_STRING([--with-tls=[gnutls|libtls|no]],
+    [TLS support: GnuTLS (default), libtls, or none.])],
     if test "$withval" = "gnutls"; then
 	want_tls=yes
 	want_gnutls=yes
-	want_openssl=no
-	want_libtls=no
-    elif test "$withval" = "openssl"; then
-	want_tls=yes
-	want_gnutls=no
-	want_openssl=yes
 	want_libtls=no
     elif test "$withval" = "libtls"; then
 	want_tls=yes
 	want_gnutls=no
-	want_openssl=no
 	want_libtls=yes
     elif test "$withval" = "no"; then
 	want_tls=no
 	want_gnutls=no
-	want_openssl=no
 	want_libtls=no
     else
-	AC_MSG_ERROR([Use --with-tls=gnutls or --with-tls=openssl or --with-tls=libtls or --with-tls=no])
+	AC_MSG_ERROR([Use --with-tls=gnutls or --with-tls=libtls or --with-tls=no])
     fi)
 if test "$want_gnutls" = "yes"; then
     PKG_CHECK_MODULES([libgnutls], [gnutls >= 3.7.2], [HAVE_LIBGNUTLS=1], [HAVE_LIBGNUTLS=0])
@@ -136,21 +127,6 @@ if test "$want_gnutls" = "yes"; then
 	tls_CFLAGS="$libgnutls_CFLAGS"
 	tls_LIBS="$libgnutls_LIBS"
 	AC_DEFINE([HAVE_LIBGNUTLS], [1], [Define to 1 if libgnutls is available])
-    fi
-fi
-if test "$want_openssl" = "yes" -a "$have_tls" = "no"; then
-    AC_MSG_WARN([Using OpenSSL is discouraged; consider using GnuTLS instead])
-    PKG_CHECK_MODULES([libssl], [openssl >= 0.0], [HAVE_LIBSSL=1], [HAVE_LIBSSL=0])
-    if test "$HAVE_LIBSSL" != "1"; then
-	AC_MSG_WARN([library libssl not found:])
-	AC_MSG_WARN([$libssl_PKG_ERRORS])
-	AC_MSG_WARN([libssl is provided by OpenSSL])
-    else
-	have_tls="yes"
-	tls_lib="OpenSSL"
-	tls_CFLAGS="$libssl_CFLAGS"
-	tls_LIBS="$libssl_LIBS"
-	AC_DEFINE([HAVE_LIBSSL], [1], [Define to 1 if libssl is available])
     fi
 fi
 if test "$want_libtls" = "yes" -a "$have_tls" = "no"; then
@@ -174,7 +150,6 @@ elif test "$want_tls" = "yes"; then
 fi
 AM_CONDITIONAL([HAVE_TLS], [test "$have_tls" = "yes"])
 AM_CONDITIONAL([HAVE_GNUTLS], [test "$tls_lib" = "GnuTLS"])
-AM_CONDITIONAL([HAVE_OPENSSL], [test "$tls_lib" = "OpenSSL"])
 AM_CONDITIONAL([HAVE_LIBTLS], [test "$tls_lib" = "libtls"])
 AC_SUBST([tls_CFLAGS])
 AC_SUBST([tls_LIBS])

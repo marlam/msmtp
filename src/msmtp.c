@@ -3824,9 +3824,6 @@ int main(int argc, char *argv[])
     int e;
     list_t *lp;
     /* misc */
-#ifdef HAVE_TLS
-    int tls_lib_initialized = 0;
-#endif
     int net_lib_initialized = 0;
     /* the size of a sent mail */
     long mailsize = 0;
@@ -4210,16 +4207,7 @@ int main(int argc, char *argv[])
     net_lib_initialized = 1;
     if (account->tls)
     {
-#ifdef HAVE_TLS
-        if ((e = mtls_lib_init(&errstr)) != TLS_EOK)
-        {
-            print_error(_("cannot initialize TLS library: %s"),
-                    sanitize_string(errstr));
-            error_code = EX_SOFTWARE;
-            goto exit;
-        }
-        tls_lib_initialized = 1;
-#else /* not HAVE_TLS */
+#ifndef HAVE_TLS
         print_error(_("support for TLS is not compiled in"));
         error_code = EX_UNAVAILABLE;
         goto exit;
@@ -4451,12 +4439,6 @@ exit:
     }
     free(loaded_system_conffile);
     free(loaded_user_conffile);
-#ifdef HAVE_TLS
-    if (tls_lib_initialized)
-    {
-        mtls_lib_deinit();
-    }
-#endif /* HAVE_TLS */
     if (net_lib_initialized)
     {
         net_lib_deinit();

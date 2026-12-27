@@ -4,7 +4,7 @@
  * This file is part of msmtp, an SMTP client, and of mpop, a POP3 client.
  *
  * Copyright (C) 2000, 2003, 2004, 2005, 2006, 2007, 2008, 2010, 2014, 2016,
- * 2018, 2019, 2020, 2021, 2022, 2023
+ * 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026
  * Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -89,15 +89,6 @@ typedef struct
     char *subject_info;
     char *issuer_info;
 } mtls_cert_info_t;
-
-/*
- * mtls_lib_init()
- *
- * Initialize underlying TLS library. If this function returns TLS_ELIBFAILED,
- * *errstr will always point to an error string.
- * Used error codes: TLS_ELIBFAILED
- */
-int mtls_lib_init(char **errstr);
 
 /*
  * mtls_clear()
@@ -227,13 +218,6 @@ int mtls_puts(mtls_t *mtls, const char *s, size_t len, char **errstr);
  * Close a TLS connection and mark it inactive
  */
 void mtls_close(mtls_t *mtls);
-
-/*
- * mtls_lib_deinit()
- *
- * Deinit underlying TLS library.
- */
-void mtls_lib_deinit(void);
 
 /*
  * mtls_exitcode()

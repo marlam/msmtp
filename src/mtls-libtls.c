@@ -4,6 +4,7 @@
  * This file is part of msmtp, an SMTP client, and of mpop, a POP3 client.
  *
  * Copyright (C) 2020 Nihal Jere <nihal@nihaljere.xyz>
+ * Copyright (C) 2026 Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -45,23 +46,6 @@ struct mtls_internals_t
 {
     struct tls *tls_ctx;
 };
-
-/*
- * mtls_lib_init()
- *
- * see mtls.h
- */
-
-int mtls_lib_init(char **errstr)
-{
-    if (tls_init() == -1)
-    {
-        *errstr = xasprintf(_("cannot initialize libtls"));
-        return TLS_ELIBFAILED;
-    }
-
-    return TLS_EOK;
-}
 
 /*
  * libtls gives certificate fingerprints in a string formatted as
@@ -559,15 +543,4 @@ void mtls_close(mtls_t *mtls)
         free(mtls->hostname);
     }
     mtls_clear(mtls);
-}
-
-
-/*
- * mtls_lib_deinit()
- *
- * see mtls.h
- */
-
-void mtls_lib_deinit(void)
-{
 }

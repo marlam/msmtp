@@ -68,91 +68,6 @@ struct mtls_internals_t
 
 
 /*
- * seed_prng()
- *
- * Seeds the OpenSSL random number generator.
- * Used error codes: TLS_ESEED
- */
-
-static int seed_prng(char **errstr)
-{
-    char randfile[512];
-    time_t t;
-    int prn;
-    int system_prn_max = 1024;
-
-    /* Most systems have /dev/random or other sources of random numbers that
-     * OpenSSL can use to seed itself.
-     * The only system I know of where we must seed the PRNG is DOS.
-     */
-    if (!RAND_status())
-    {
-        if (!RAND_file_name(randfile, 512))
-        {
-            *errstr = xasprintf(_("no environment variables RANDFILE or HOME, "
-                        "or filename of rand file too long"));
-            return TLS_ESEED;
-        }
-        if (RAND_load_file(randfile, -1) < 1)
-        {
-            *errstr = xasprintf(_("%s: input error"), randfile);
-            return TLS_ESEED;
-        }
-        /* Seed in time. I can't think of other "random" things on DOS
-         * systems. */
-        t = time(NULL);
-        RAND_seed((unsigned char *)&t, sizeof(time_t));
-        /* If the RANDFILE + time is not enough, we fall back to the insecure
-         * and stupid method of seeding OpenSSLs PRNG with the systems PRNG. */
-        if (!RAND_status())
-        {
-            srand((unsigned int)(t % UINT_MAX));
-            while (!RAND_status() && system_prn_max > 0)
-            {
-                prn = rand();
-                RAND_seed(&prn, sizeof(int));
-                system_prn_max--;
-            }
-        }
-        /* Are we happy now? */
-        if (!RAND_status())
-        {
-            *errstr = xasprintf(_("random file + time + pseudo randomness is "
-                        "not enough, giving up"));
-            return TLS_ESEED;
-        }
-        /* Save a rand file for later usage. We ignore errors here as we can't
-         * do anything about them. */
-        (void)RAND_write_file(randfile);
-    }
-    return TLS_EOK;
-}
-
-
-/*
- * mtls_lib_init()
- *
- * see mtls.h
- */
-
-int mtls_lib_init(char **errstr)
-{
-    int e;
-
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
-    SSL_load_error_strings();
-    SSL_library_init();
-#endif
-    if ((e = seed_prng(errstr)) != TLS_EOK)
-    {
-        return e;
-    }
-
-    return TLS_EOK;
-}
-
-
-/*
  * asn1time_to_time_t() [OpenSSL only]
  *
  * Convert a ASN1 time string ([YY]YYMMDDhhmm[ss](Z)) into a time_t.
@@ -1008,15 +923,4 @@ void mtls_close(mtls_t *mtls)
         free(mtls->hostname);
     }
     mtls_clear(mtls);
-}
-
-
-/*
- * mtls_lib_deinit()
- *
- * see mtls.h
- */
-
-void mtls_lib_deinit(void)
-{
 }

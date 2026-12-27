@@ -4,7 +4,7 @@
  * This file is part of msmtp, an SMTP client, and of mpop, a POP3 client.
  *
  * Copyright (C) 2000, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011,
- * 2012, 2014, 2016, 2018, 2019, 2020, 2021, 2022, 2023
+ * 2012, 2014, 2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026
  * Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -54,19 +54,6 @@ struct mtls_internals_t
     gnutls_certificate_credentials_t cred;
 };
 
-
-/*
- * mtls_lib_init()
- *
- * see mtls.h
- */
-
-int mtls_lib_init(char **errstr)
-{
-    /* Library initialization is implicit */
-    (void)errstr;
-    return TLS_EOK;
-}
 
 /* Helper function to get a certificate fingerprint because in the long run
  * it is probably unwise to expect the size requirements of
@@ -738,15 +725,4 @@ void mtls_close(mtls_t *mtls)
     free(mtls->hostname);
     free(mtls->channel_binding);
     mtls_clear(mtls);
-}
-
-
-/*
- * mtls_lib_deinit()
- *
- * see mtls.h
- */
-
-void mtls_lib_deinit(void)
-{
 }

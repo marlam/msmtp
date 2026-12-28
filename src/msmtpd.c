@@ -578,7 +578,8 @@ int msmtpd_session(smtp_session_t* session,
         }
     }
 
-    /* authentication */
+    /* Authentication. TODO: this is possible in STARTTLS mode even if the client
+     * did not start TLS and AUTH was not advertised in response to EHLO. */
     if (user) {
         if (strcasecmp(session->buffer, "QUIT") == 0) {
             log_msg(&session->log, log_info, "client ended session");

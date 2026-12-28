@@ -434,6 +434,7 @@ int msmtpd_session(smtp_session_t* session,
         const char* user, const char* password, int impose_auth_delay)
 {
     char buf2[SMTP_BUFSIZE];
+    int ehlo_not_helo;
     char ehlo_name[SMTP_BUFSIZE];
     size_t addrlen;
     char* cmd;
@@ -485,6 +486,7 @@ int msmtpd_session(smtp_session_t* session,
             log_msg(&session->log, log_error, "client did not send expected EHLO or HELO, session aborted");
             return 1;
         }
+        ehlo_not_helo = (strncasecmp(session->buffer, "EHLO", 4) == 0);
         /* save EHLO name for the Received header, but sanitize it */
         if (session->buffer[5] == '\0') {
             strcpy(ehlo_name, "unknown");
@@ -506,26 +508,32 @@ int msmtpd_session(smtp_session_t* session,
 #if HAVE_TLS
         tls_active = mtls_is_active(&session->mtls);
 #endif
-        int advertise_starttls = 0;
-        int advertise_auth_plain = 0;
-        if (strncasecmp(session->buffer, "EHLO ", 5) == 0) {
-            if (!tls_active && tls_cert_file && tls_starttls) {
-                advertise_starttls = 1;
+        if (ehlo_not_helo) {
+            int advertise_starttls = 0;
+            int advertise_auth_plain = 0;
+            if (strncasecmp(session->buffer, "EHLO ", 5) == 0) {
+                if (!tls_active && tls_cert_file && tls_starttls) {
+                    advertise_starttls = 1;
+                }
+                if (user && (tls_active || !tls_cert_file)) {
+                    advertise_auth_plain = 1;
+                }
             }
-            if (user && (tls_active || !tls_cert_file)) {
-                advertise_auth_plain = 1;
-            }
-        }
-        if (smtp_write_line(session, "250-%s", session->hostname) != 0)
-            return 1;
-        if (smtp_write_line(session, "250%cPIPELINING", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
-            return 1;
-        if (advertise_starttls) {
-            if (smtp_write_line(session, "250%cSTARTTLS", advertise_auth_plain ? '-' : ' ') != 0)
+            if (smtp_write_line(session, "250-%s", session->hostname) != 0)
                 return 1;
-        }
-        if (advertise_auth_plain) {
-            if (smtp_write_line(session, "250 AUTH PLAIN") != 0)
+            if (smtp_write_line(session, "250%cPIPELINING", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
+                return 1;
+            if (advertise_starttls) {
+                if (smtp_write_line(session, "250%cSTARTTLS", advertise_auth_plain ? '-' : ' ') != 0)
+                    return 1;
+            }
+            if (advertise_auth_plain) {
+                if (smtp_write_line(session, "250 AUTH PLAIN") != 0)
+                    return 1;
+            }
+        } else {
+            /* always answer with a single-line response to HELO */
+            if (smtp_write_line(session, "250 %s", session->hostname) != 0)
                 return 1;
         }
         if (smtp_read_line(session) != 0) {

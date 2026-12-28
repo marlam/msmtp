@@ -1058,7 +1058,7 @@ int main(int argc, char* argv[])
         printf("  --version       print version\n");
         printf("  --help          print help\n");
         printf("  --inetd         start single SMTP session on stdin/stdout\n");
-        printf("  --hostname      use this host name instead of %s\n", DEFAULT_HOSTNAME);
+        printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --interface=ip  listen on ip instead of %s\n", DEFAULT_INTERFACE);
         printf("  --port=number   listen on port number instead of %d\n", DEFAULT_PORT);
         printf("  --log=none|syslog|FILE  do not log anything (default)\n");

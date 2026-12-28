@@ -196,6 +196,7 @@ typedef struct {
 #ifdef HAVE_TLS
     mtls_t mtls;
 #endif /* HAVE_TLS */
+    char* tls_description;
     char buffer[SMTP_BUFSIZE];
     readbuf_t readbuf;
 } smtp_session_t;
@@ -213,6 +214,7 @@ void smtp_session_init(smtp_session_t* session,
 #ifdef HAVE_TLS
     mtls_clear(&session->mtls);
 #endif
+    session->tls_description = NULL;
     readbuf_init(&session->readbuf);
 }
 
@@ -221,6 +223,7 @@ void smtp_session_close(smtp_session_t* session)
 #ifdef HAVE_TLS
     mtls_close(&session->mtls);
 #endif
+    free(session->tls_description);
     log_close(&session->log);
 }
 
@@ -455,14 +458,12 @@ int msmtpd_session(smtp_session_t* session,
         }
         if (!tls_starttls) {
             log_msg(&session->log, log_info, "starting TLS");
-            char* param_description = NULL;
-            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &param_description, &errstr) != TLS_EOK) {
+            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &session->tls_description, &errstr) != TLS_EOK) {
                 log_msg(&session->log, log_error, "%s", errstr);
                 free(errstr);
                 return 1;
             }
-            log_msg(&session->log, log_info, "TLS established: %s", param_description);
-            free(param_description);
+            log_msg(&session->log, log_info, "TLS established: %s", session->tls_description);
         }
     }
 #else
@@ -548,14 +549,12 @@ int msmtpd_session(smtp_session_t* session,
                 return 1;
             log_msg(&session->log, log_info, "starting TLS");
             char* errstr = NULL;
-            char* param_description = NULL;
-            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &param_description, &errstr) != TLS_EOK) {
+            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &session->tls_description, &errstr) != TLS_EOK) {
                 log_msg(&session->log, log_error, "%s", errstr);
                 free(errstr);
                 return 1;
             }
-            log_msg(&session->log, log_info, "TLS established: %s", param_description);
-            free(param_description);
+            log_msg(&session->log, log_info, "TLS established: %s", session->tls_description);
             if (smtp_read_line(session) != 0) {
                 log_msg(&session->log, log_error, "client did not send command after STARTTLS, session aborted");
                 return 1;
@@ -775,9 +774,12 @@ int msmtpd_session(smtp_session_t* session,
         fprintf(pipe, "Received: from %s (", ehlo_name);
         if (session->info.remote_name[0])
             fprintf(pipe, "%s ", session->info.remote_name);
-        fprintf(pipe, "[%s])\r\n\tby %s (msmtpd) with ESMTP;\r\n\t%s\r\n",
-                session->info.remote_ip,
+        fprintf(pipe, "[%s])\r\n", session->info.remote_ip);
+        if (session->tls_description)
+            fprintf(pipe, "\t(using %s)\r\n", session->tls_description);
+        fprintf(pipe, "\tby %s (msmtpd) with %s;\r\n\t%s\r\n",
                 session->hostname,
+                session->tls_description ? "ESMTPS" : "ESMTP",
                 rfc2822_timestamp);
         /* then pipe the mail */
         smtp_write_line(session, "354 Send data");

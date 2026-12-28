@@ -1068,8 +1068,8 @@ int main(int argc, char* argv[])
         printf("                  the password will be retrieved from the given\n");
         printf("                  passwordeval command or, if none is given, from\n");
         printf("                  the key ring or, if that fails, from a prompt.\n");
-        printf("  --tls-cert=FILE TLS certificate in PEM format.\n");
-        printf("  --tls-key=FILE  TLS key in PEM format.\n");
+        printf("  --tls-cert=FILE TLS certificate in PEM format. Enables TLS.\n");
+        printf("  --tls-key=FILE  TLS key in PEM format. Required for TLS.\n");
         printf("  --tls-priorities=STRING TLS priority string (optional).\n");
         printf("  --tls-starttls  TLS in STARTTLS mode instead of immediate mode.\n");
         return exit_ok;

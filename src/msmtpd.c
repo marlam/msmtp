@@ -621,7 +621,7 @@ int msmtpd_session(smtp_session_t* session,
             sleep(AUTH_DELAY_SECONDS);
         if (!authenticated) {
             log_msg(&session->log, log_error, "authentication failed, session aborted");
-            smtp_write_line(session, "535 Authentication failed");
+            smtp_write_line(session, "421 Authentication failed, service not available");
             return 2;
         } else {
             log_msg(&session->log, log_info, "authenticated user %s", user);

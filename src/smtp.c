@@ -4,7 +4,7 @@
  * This file is part of msmtp, an SMTP client.
  *
  * Copyright (C) 2000, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011,
- * 2014, 2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025
+ * 2014, 2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026
  * Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -550,7 +550,7 @@ int smtp_tls_init(smtp_server_t *srv,
         int no_certcheck,
         char **errstr)
 {
-    return mtls_init(&srv->mtls, tls_key_file, tls_cert_file, pin,
+    return mtls_init_client(&srv->mtls, tls_key_file, tls_cert_file, pin,
             tls_trust_file, tls_crl_file,
             tls_sha256_fingerprint, tls_sha1_fingerprint, tls_md5_fingerprint,
             min_dh_prime_bits, priorities, hostname, no_certcheck, errstr);
@@ -606,7 +606,7 @@ int smtp_tls_starttls(smtp_server_t *srv, list_t **error_msg, char **errstr)
 int smtp_tls(smtp_server_t *srv,
         mtls_cert_info_t *tci, char **mtls_parameter_description, char **errstr)
 {
-    return mtls_start(&srv->mtls, srv->fd, tci,
+    return mtls_start(&srv->mtls, srv->fd, srv->fd, tci,
             mtls_parameter_description, errstr);
 }
 #endif /* HAVE_TLS */

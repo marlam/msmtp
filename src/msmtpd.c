@@ -786,7 +786,11 @@ int msmtpd_session(smtp_session_t* session,
             fprintf(pipe, "\t(using %s)\r\n", session->tls_description);
         fprintf(pipe, "\tby %s (msmtpd) with %s;\r\n\t%s\r\n",
                 session->hostname,
-                session->tls_description ? "ESMTPS" : "ESMTP",
+                (!ehlo_not_helo ? "SMTP"
+                 : (session->tls_description && user) ? "ESMTPSA"
+                 : (session->tls_description) ? "ESMTPS"
+                 : (user) ? "ESMTPA"
+                 : "ESMTP"),
                 rfc2822_timestamp);
         /* then pipe the mail */
         smtp_write_line(session, "354 Send data");

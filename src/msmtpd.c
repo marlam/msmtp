@@ -970,13 +970,13 @@ int parse_command_line(int argc, char* argv[],
             }
             break;
         case msmtpd_option_tls_cert_file:
-            *tls_cert_file = xstrdup(optarg);
+            *tls_cert_file = optarg;
             break;
         case msmtpd_option_tls_key_file:
-            *tls_key_file = xstrdup(optarg);
+            *tls_key_file = optarg;
             break;
         case msmtpd_option_tls_priorities:
-            *tls_priorities = xstrdup(optarg);
+            *tls_priorities = optarg;
             break;
         case msmtpd_option_tls_starttls:
             *tls_starttls = 1;

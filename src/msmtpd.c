@@ -60,6 +60,7 @@ extern int optind;
 
 
 /* Built-in defaults */
+static const char* DEFAULT_HOSTNAME = "localhost";
 static const char* DEFAULT_INTERFACE = "127.0.0.1";
 static const int DEFAULT_PORT = 25;
 static const int MAX_ACTIVE_SESSIONS = 16;
@@ -188,6 +189,7 @@ void get_connection_info(int socket, connection_info_t* info)
 
 typedef struct {
     log_t log;
+    const char* hostname;
     int fd_in;
     int fd_out;
     connection_info_t info;
@@ -200,9 +202,11 @@ typedef struct {
 
 void smtp_session_init(smtp_session_t* session,
         int log_to_syslog, const char* log_file,
+        const char* hostname,
         int fd_in, int fd_out)
 {
     log_open(log_to_syslog, log_file, &session->log);
+    session->hostname = hostname;
     session->fd_in = fd_in;
     session->fd_out = fd_out;
     get_connection_info(fd_in, &session->info);
@@ -468,7 +472,7 @@ int msmtpd_session(smtp_session_t* session,
     (void)tls_starttls;
 #endif
     log_msg(&session->log, log_info, "starting SMTP session");
-    if (smtp_write_line(session, "220 localhost ESMTP msmtpd") != 0)
+    if (smtp_write_line(session, "220 %s ESMTP msmtpd", session->hostname) != 0)
         return 1;
     /* expect EHLO or HELO first, and again in case of STARTTLS */
     if (smtp_read_line(session) != 0) {
@@ -512,7 +516,9 @@ int msmtpd_session(smtp_session_t* session,
                 advertise_auth_plain = 1;
             }
         }
-        if (smtp_write_line(session, "250%clocalhost", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
+        if (smtp_write_line(session, "250%c%s",
+                    (advertise_starttls || advertise_auth_plain) ? '-' : ' ',
+                    session->hostname) != 0)
             return 1;
         if (advertise_starttls) {
             if (smtp_write_line(session, "250%cSTARTTLS", advertise_auth_plain ? '-' : ' ') != 0)
@@ -769,11 +775,10 @@ int msmtpd_session(smtp_session_t* session,
         fprintf(pipe, "Received: from %s (", ehlo_name);
         if (session->info.remote_name[0])
             fprintf(pipe, "%s ", session->info.remote_name);
-        fprintf(pipe, "[%s])\r\n\tby ", session->info.remote_ip);
-        if (session->info.local_name[0])
-            fprintf(pipe, "%s ", session->info.local_name);
-        fprintf(pipe, "[%s] (msmtpd) with ESMTP;\r\n", session->info.local_ip);
-        fprintf(pipe, "\t%s\r\n", rfc2822_timestamp);
+        fprintf(pipe, "[%s])\r\n\tby %s (msmtpd) with ESMTP;\r\n\t%s\r\n",
+                session->info.remote_ip,
+                session->hostname,
+                rfc2822_timestamp);
         /* then pipe the mail */
         smtp_write_line(session, "354 Send data");
         if (smtp_pipe(session, pipe) != 0) {
@@ -856,6 +861,7 @@ void sigchld_action(int signum, siginfo_t* si, void* ucontext)
 int parse_command_line(int argc, char* argv[],
         int* print_version, int* print_help,
         int* inetd,
+        const char** hostname,
         const char** interface, int* port,
         const char** tls_cert_file, const char** tls_key_file,
         const char** tls_priorities,
@@ -868,6 +874,7 @@ int parse_command_line(int argc, char* argv[],
         msmtpd_option_version,
         msmtpd_option_help,
         msmtpd_option_inetd,
+        msmtpd_option_hostname,
         msmtpd_option_port,
         msmtpd_option_interface,
         msmtpd_option_log,
@@ -883,6 +890,7 @@ int parse_command_line(int argc, char* argv[],
         { "version", no_argument, 0, msmtpd_option_version },
         { "help", no_argument, 0, msmtpd_option_help },
         { "inetd", no_argument, 0, msmtpd_option_inetd },
+        { "hostname", required_argument, 0, msmtpd_option_hostname },
         { "port", required_argument, 0, msmtpd_option_port },
         { "interface", required_argument, 0, msmtpd_option_interface },
         { "log", required_argument, 0, msmtpd_option_log },
@@ -915,6 +923,9 @@ int parse_command_line(int argc, char* argv[],
         case msmtpd_option_inetd:
             *inetd = 1;
             break;
+        case msmtpd_option_hostname:
+            *hostname = optarg;
+            break;
         case msmtpd_option_port:
             *port = atoi(optarg);
             break;
@@ -941,10 +952,10 @@ int parse_command_line(int argc, char* argv[],
                 char* comma = strchr(optarg, ',');
                 if (!comma) {
                     char* tmp_user = xstrdup(optarg);
-                    char* tmp_password = password_get("localhost", tmp_user, password_service_smtp, 0, 0);
+                    char* tmp_password = password_get(*hostname, tmp_user, password_service_smtp, 0, 0);
                     if (!tmp_password) {
-                        fprintf(stderr, "%s: cannot get password for (localhost, smtp, %s)\n",
-                                argv[0], tmp_user);
+                        fprintf(stderr, "%s: cannot get password for (%s, smtp, %s)\n",
+                                argv[0], *hostname, tmp_user);
                         free(tmp_user);
                         return 1;
                     }
@@ -1003,6 +1014,7 @@ int main(int argc, char* argv[])
     int print_version = 0;
     int print_help = 0;
     int inetd = 0;
+    const char* hostname = DEFAULT_HOSTNAME;
     const char* interface = DEFAULT_INTERFACE;
     int port = DEFAULT_PORT;
     const char* tls_cert_file = NULL;
@@ -1018,7 +1030,9 @@ int main(int argc, char* argv[])
     /* Command line */
     if (parse_command_line(argc, argv,
                 &print_version, &print_help,
-                &inetd, &interface, &port,
+                &inetd,
+                &hostname,
+                &interface, &port,
                 &tls_cert_file, &tls_key_file,
                 &tls_priorities,
                 &tls_starttls,
@@ -1041,6 +1055,7 @@ int main(int argc, char* argv[])
         printf("  --version       print version\n");
         printf("  --help          print help\n");
         printf("  --inetd         start single SMTP session on stdin/stdout\n");
+        printf("  --hostname      use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --interface=ip  listen on ip instead of %s\n", DEFAULT_INTERFACE);
         printf("  --port=number   listen on port number instead of %d\n", DEFAULT_PORT);
         printf("  --log=none|syslog|FILE  do not log anything (default)\n");
@@ -1075,7 +1090,7 @@ int main(int argc, char* argv[])
     if (inetd) {
         /* Initialize session */
         smtp_session_t session;
-        smtp_session_init(&session, log_to_syslog, log_file, fileno(stdin), fileno(stdout));
+        smtp_session_init(&session, log_to_syslog, log_file, hostname, fileno(stdin), fileno(stdout));
         int impose_auth_delay = 1; /* since we cannot keep track of auth failures in inetd mode */
         ret = msmtpd_session(&session,
                 tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
@@ -1178,7 +1193,7 @@ int main(int argc, char* argv[])
                 signal(SIGTERM, SIG_IGN); /* A running session should not be terminated */
                 signal(SIGCHLD, SIG_DFL); /* Make popen()/pclose() work again */
                 smtp_session_t session;
-                smtp_session_init(&session, log_to_syslog, log_file, conn_fd, conn_fd);
+                smtp_session_init(&session, log_to_syslog, log_file, hostname, conn_fd, conn_fd);
                 log_msg(&session.log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
                         info.remote_ip, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
                         MAX_ACTIVE_SESSIONS, impose_auth_delay ? "yes" : "no");

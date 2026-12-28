@@ -49,8 +49,8 @@
 #define TLS_EHANDSHAKE  6       /* TLS handshake failed */
 
 /*
- * Always use tls_clear() before using a tls_t!
- * Never call a tls_*() function with tls_t NULL!
+ * Always use mtls_clear() before using an mtls_t!
+ * Never call a mtls_*() function with mtls_t NULL!
  */
 
 struct mtls_internals_t;
@@ -93,14 +93,15 @@ typedef struct
 /*
  * mtls_clear()
  *
- * Clears a mtls_t type (marks it inactive).
+ * Clears a mtls_t type. Call this before initialization!
  */
 void mtls_clear(mtls_t *mtls);
 
 /*
- * mtls_init()
+ * mtls_init_client()
  *
- * Initializes a mtls_t. If both 'key_file' and 'cert_file' are not NULL, they
+ * Initializes a mtls_t for a TLS client.
+ * If both 'key_file' and 'cert_file' are not NULL, they
  * are set to be used when the peer request a certificate.
  * If 'key_file' and 'cert_file' are PKCS11 URIS, a PIN might be needed to access
  * e.g. a smart card; this must be given in 'pin' (which can be NULL if there is no PIN).
@@ -126,7 +127,7 @@ void mtls_clear(mtls_t *mtls);
  * performed.
  * Used error codes: TLS_ELIBFAILED, TLS_EFILE
  */
-int mtls_init(mtls_t *mtls,
+int mtls_init_client(mtls_t *mtls,
         const char *key_file, const char *cert_file, const char* pin,
         const char *trust_file, const char *crl_file,
         const unsigned char *sha256_fingerprint,
@@ -135,6 +136,22 @@ int mtls_init(mtls_t *mtls,
         int min_dh_prime_bits, const char *priorities,
         const char *hostname,
         int no_certcheck,
+        char **errstr);
+
+/*
+ * mtls_init_server()
+ *
+ * Initializes a mtls_t for a TLS server.
+ * 'cert_file' and 'key_file' set the server certificate.
+ * Both files must be in PEM format.
+ * If 'priorities' is not NULL, it must contain a string describing the TLS
+ * priorities. This is library dependent; see gnutls_priority_init().
+ * Used error codes: TLS_ELIBFAILED, TLS_EFILE
+ */
+int mtls_init_server(mtls_t *mtls,
+        const char *cert_file,
+        const char *key_file,
+        const char *priorities,
         char **errstr);
 
 /*
@@ -150,7 +167,7 @@ int mtls_init(mtls_t *mtls,
  * to return an allocated string describing the TLS session parameters.
  * Used error codes: TLS_ELIBFAILED, TLS_ECERT, TLS_EHANDSHAKE
  */
-int mtls_start(mtls_t *mtls, int fd,
+int mtls_start(mtls_t *mtls, int fd_in, int fd_out,
         mtls_cert_info_t *tci, char **mtls_parameter_description, char **errstr);
 
 /*

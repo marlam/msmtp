@@ -45,6 +45,8 @@
 struct mtls_internals_t
 {
     struct tls *tls_ctx;
+    int server_mode;
+    struct tls *tls_server_ctx;
 };
 
 /*
@@ -183,12 +185,13 @@ static int mtls_check_cert(mtls_t *mtls, char **errstr)
 
 
 /*
- * mtls_init()
+ * mtls_init_client() and mtls_init_server()
  *
  * see mtls.h
  */
 
-int mtls_init(mtls_t *mtls,
+int mtls_init_libtls(
+        int server_mode /* flag: 0 for client, 1 for server */, mtls_t *mtls,
         const char *key_file, const char *cert_file, const char *pin,
         const char *trust_file, const char *crl_file,
         const unsigned char *sha256_fingerprint,
@@ -343,8 +346,10 @@ int mtls_init(mtls_t *mtls,
     }
 
     mtls->internals = xmalloc(sizeof(struct mtls_internals_t));
+    mtls->internals->server_mode = server_mode;
+    mtls->internals->tls_server_ctx = NULL;
 
-    if ((mtls->internals->tls_ctx = tls_client()) == NULL)
+    if ((mtls->internals->tls_ctx = (server_mode ? tls_server() : tls_client())) == NULL)
     {
         *errstr = xasprintf(_("cannot create a TLS structure: %s"), strerror(ENOMEM));
         tls_config_free(config);
@@ -365,10 +370,53 @@ int mtls_init(mtls_t *mtls,
     }
 
     tls_config_free(config);
-    mtls->hostname = xstrdup(hostname);
+    mtls->hostname = hostname ? xstrdup(hostname) : NULL;
     mtls->no_certcheck = no_certcheck;
     return TLS_EOK;
 }
+
+int mtls_init_client(
+        mtls_t *mtls,
+        const char *key_file, const char *cert_file, const char *pin,
+        const char *trust_file, const char *crl_file,
+        const unsigned char *sha256_fingerprint,
+        const unsigned char *sha1_fingerprint,
+        const unsigned char *md5_fingerprint,
+        int min_dh_prime_bits, const char *priorities,
+        const char *hostname,
+        int no_certcheck,
+        char **errstr)
+{
+    return mtls_init_libtls(0, mtls,
+            key_file, cert_file, pin,
+            trust_file, crl_file,
+            sha256_fingerprint,
+            sha1_fingerprint,
+            md5_fingerprint,
+            min_dh_prime_bits, priorities,
+            hostname,
+            no_certcheck,
+            errstr);
+}
+
+int mtls_init_server(
+        mtls_t *mtls,
+        const char *cert_file, const char *key_file,
+        const char *priorities,
+        char **errstr)
+{
+    return mtls_init_libtls(1, mtls,
+            key_file, cert_file, NULL,
+            NULL, NULL,
+            NULL,
+            NULL,
+            NULL,
+            -1, priorities,
+            NULL,
+            1,
+            errstr);
+}
+
 
 /*
  * mtls_start()
@@ -376,17 +424,31 @@ int mtls_init(mtls_t *mtls,
  * see mtls.h
  */
 
-int mtls_start(mtls_t *mtls, int fd,
+int mtls_start(mtls_t *mtls, int fd_in, int fd_out,
         mtls_cert_info_t *mtci, char **mtls_parameter_description, char **errstr)
 {
     int error_code;
 
-    if (tls_connect_socket(mtls->internals->tls_ctx, fd, mtls->hostname) == -1)
+    if (mtls->internals->server_mode)
     {
-        *errstr = xasprintf(_("cannot set the file descriptor for TLS: %s"),
-                tls_error(mtls->internals->tls_ctx));
-        tls_free(mtls->internals->tls_ctx);
-        return TLS_EHANDSHAKE;
+        mtls->internals->tls_server_ctx = mtls->internals->tls_ctx;
+        mtls->internals->tls_ctx = NULL;
+        if (tls_accept_fds(mtls->internals->tls_server_ctx, &mtls->internals->tls_ctx, fd_in, fd_out) == -1)
+        {
+            *errstr = xasprintf(_("cannot set the file descriptor for TLS: %s"),
+                    tls_error(mtls->internals->tls_server_ctx));
+            return TLS_EHANDSHAKE;
+        }
+    }
+    else
+    {
+        if (tls_connect_fds(mtls->internals->tls_ctx, fd_in, fd_out, mtls->hostname) == -1)
+        {
+            *errstr = xasprintf(_("cannot set the file descriptor for TLS: %s"),
+                    tls_error(mtls->internals->tls_ctx));
+            tls_free(mtls->internals->tls_ctx);
+            return TLS_EHANDSHAKE;
+        }
     }
 
     if (tls_handshake(mtls->internals->tls_ctx) == -1)
@@ -535,6 +597,10 @@ void mtls_close(mtls_t *mtls)
         tls_close(mtls->internals->tls_ctx);
         tls_free(mtls->internals->tls_ctx);
         mtls->internals->tls_ctx = NULL;
+    }
+    if (mtls->internals->server_mode && mtls->internals->tls_server_ctx)
+    {
+        tls_free(mtls->internals->tls_server_ctx);
     }
     free(mtls->internals);
     mtls->internals = NULL;

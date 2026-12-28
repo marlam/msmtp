@@ -350,12 +350,13 @@ static int mtls_pin_callback(void *userdata, int attempt,
 
 
 /*
- * mtls_init()
+ * mtls_init_client() and mtls_init_server()
  *
  * see mtls.h
  */
 
-int mtls_init(mtls_t *mtls,
+static int mtls_init_gnutls(
+        int server_mode /* flag: 0 for client, 1 for server */, mtls_t *mtls,
         const char *key_file, const char *cert_file, const char *pin,
         const char *trust_file, const char *crl_file,
         const unsigned char *sha256_fingerprint,
@@ -370,7 +371,8 @@ int mtls_init(mtls_t *mtls,
 
     mtls->internals = xmalloc(sizeof(struct mtls_internals_t));
 
-    if ((error_code = gnutls_init(&mtls->internals->session, GNUTLS_CLIENT)) != 0)
+    if ((error_code = gnutls_init(&mtls->internals->session,
+                    server_mode ? GNUTLS_SERVER : GNUTLS_CLIENT)) != 0)
     {
         *errstr = xasprintf(_("cannot initialize TLS session: %s"),
                 gnutls_strerror(error_code));
@@ -526,8 +528,50 @@ int mtls_init(mtls_t *mtls,
         return TLS_ELIBFAILED;
     }
     mtls->no_certcheck = no_certcheck;
-    mtls->hostname = xstrdup(hostname);
+    mtls->hostname = hostname ? xstrdup(hostname) : NULL;
     return TLS_EOK;
+}
+
+int mtls_init_client(
+        mtls_t *mtls,
+        const char *key_file, const char *cert_file, const char *pin,
+        const char *trust_file, const char *crl_file,
+        const unsigned char *sha256_fingerprint,
+        const unsigned char *sha1_fingerprint,
+        const unsigned char *md5_fingerprint,
+        int min_dh_prime_bits, const char *priorities,
+        const char *hostname,
+        int no_certcheck,
+        char **errstr)
+{
+    return mtls_init_gnutls(0, mtls,
+            key_file, cert_file, pin,
+            trust_file, crl_file,
+            sha256_fingerprint,
+            sha1_fingerprint,
+            md5_fingerprint,
+            min_dh_prime_bits, priorities,
+            hostname,
+            no_certcheck,
+            errstr);
+}
+
+int mtls_init_server(
+        mtls_t *mtls,
+        const char *cert_file, const char *key_file,
+        const char *priorities,
+        char **errstr)
+{
+    return mtls_init_gnutls(1, mtls,
+            key_file, cert_file, NULL,
+            NULL, NULL,
+            NULL,
+            NULL,
+            NULL,
+            -1, priorities,
+            NULL,
+            1,
+            errstr);
 }
 
 
@@ -537,13 +581,15 @@ int mtls_init(mtls_t *mtls,
  * see mtls.h
  */
 
-int mtls_start(mtls_t *mtls, int fd,
+int mtls_start(mtls_t *mtls, int fd_in, int fd_out,
         mtls_cert_info_t *tci, char **mtls_parameter_description, char **errstr)
 {
     int error_code;
 
-    gnutls_server_name_set(mtls->internals->session, GNUTLS_NAME_DNS, mtls->hostname, strlen(mtls->hostname));
-    gnutls_transport_set_int(mtls->internals->session, fd);
+    if (mtls->hostname) {
+        gnutls_server_name_set(mtls->internals->session, GNUTLS_NAME_DNS, mtls->hostname, strlen(mtls->hostname));
+    }
+    gnutls_transport_set_int2(mtls->internals->session, fd_in, fd_out);
     do
     {
         error_code = gnutls_handshake(mtls->internals->session);

@@ -26,7 +26,6 @@
 
 #include <stdatomic.h>
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2);
-_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2);
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -835,8 +834,9 @@ int msmtpd_session(smtp_session_t* session,
  * authentication requests after an authentication failure occured, to make
  * brute force attacks infeasible */
 
+static time_t clock_monotonic_base;
 volatile atomic_int active_sessions_count;
-volatile atomic_llong last_auth_failure_time;
+volatile atomic_int last_auth_failure_time;
 
 void sigchld_action(int signum, siginfo_t* si, void* ucontext)
 {
@@ -852,7 +852,8 @@ void sigchld_action(int signum, siginfo_t* si, void* ucontext)
         if (child_exit_status >= 2) {
             struct timespec tp;
             clock_gettime(CLOCK_MONOTONIC, &tp);
-            atomic_store_explicit(&last_auth_failure_time, tp.tv_sec, memory_order_relaxed);
+            atomic_store_explicit(&last_auth_failure_time,
+                    (int)(tp.tv_sec - clock_monotonic_base), memory_order_relaxed);
         }
         atomic_fetch_sub_explicit(&active_sessions_count, 1, memory_order_relaxed);
     }
@@ -1085,6 +1086,17 @@ int main(int argc, char* argv[])
 #endif
     }
 
+    /* Initialize clock_monotonic_base for this process and all children.
+     * By using a base value at program start, we can subtract that base value
+     * from future values and receive a value that will not overflow a signed
+     * integer. This allows us to use 32-bit atomic operations on last_auth_failure_time
+     * since not all target platforms have 64-bit atomic operations. */
+    {
+        struct timespec tp;
+        clock_gettime(CLOCK_MONOTONIC, &tp);
+        clock_monotonic_base = tp.tv_sec;
+    }
+
     /* Do it */
     connection_info_t info;
     int ret = exit_ok;
@@ -1158,7 +1170,7 @@ int main(int argc, char* argv[])
         /* Set SIGCHLD signal handler to manage maximum number of active sessions and impose
          * authentication delays in case of authentication failures (to make brute force attacks unfeasible) */
         active_sessions_count = 0;
-        last_auth_failure_time = 0;
+        last_auth_failure_time = -1; /* did not yet happen */
         struct sigaction sa;
         memset(&sa, 0, sizeof(sa));
         sa.sa_flags = SA_NOCLDSTOP | SA_SIGINFO | SA_RESTART; /* SA_RESTART: restart accept() after SIGCHLD */
@@ -1184,11 +1196,11 @@ int main(int argc, char* argv[])
                 /* Child process */
                 close(listen_fd);
                 int impose_auth_delay = 0;
-                if (atomic_load_explicit(&last_auth_failure_time, memory_order_relaxed) > 0) {
+                if (atomic_load_explicit(&last_auth_failure_time, memory_order_relaxed) >= 0) {
                     struct timespec tp;
                     clock_gettime(CLOCK_MONOTONIC, &tp);
-                    time_t seconds_since_last_auth_failure =
-                        tp.tv_sec - atomic_load_explicit(&last_auth_failure_time, memory_order_relaxed);
+                    int seconds_since_last_auth_failure = (int)(tp.tv_sec - clock_monotonic_base)
+                        - atomic_load_explicit(&last_auth_failure_time, memory_order_relaxed);
                     if (seconds_since_last_auth_failure <= AUTH_DELAY_EXPIRATION_SECONDS)
                         impose_auth_delay = 1;
                 }

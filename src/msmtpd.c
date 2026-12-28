@@ -147,11 +147,9 @@ log_msg(log_t* log,
     }
 }
 
-/* Get the local and remote IP addresses and host names */
+/* Get the remote IP address and host name */
 
 typedef struct {
-    char local_ip[INET6_ADDRSTRLEN+1];
-    char local_name[NI_MAXHOST];
     char remote_ip[INET6_ADDRSTRLEN+1];
     char remote_name[NI_MAXHOST];
 } connection_info_t;
@@ -160,17 +158,6 @@ void get_connection_info(int socket, connection_info_t* info)
 {
     struct sockaddr_storage ss;
     socklen_t ss_len;
-    ss_len = sizeof(ss);
-    info->local_ip[0] = '\0';
-    info->local_name[0] = '\0';
-    if (getsockname(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
-        if (ss.ss_family == AF_INET6) {
-            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->local_ip, sizeof(info->local_ip));
-        } else if (ss.ss_family == AF_INET) {
-            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->local_ip, sizeof(info->local_ip));
-        }
-        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->local_name, sizeof(info->local_name), NULL, 0, NI_NAMEREQD);
-    }
     ss_len = sizeof(ss);
     info->remote_ip[0] = '\0';
     info->remote_name[0] = '\0';

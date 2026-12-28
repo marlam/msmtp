@@ -50,9 +50,13 @@ extern int optind;
 #include "base64.h"
 #include "password.h"
 #include "eval.h"
-#include "stream.h"
+#include "net.h"
 #include "tools.h"
 #include "xalloc.h"
+
+#if HAVE_TLS
+# include "mtls.h"
+#endif
 
 
 /* Built-in defaults */
@@ -62,7 +66,7 @@ static const int MAX_ACTIVE_SESSIONS = 16;
 static const int AUTH_DELAY_SECONDS = 1;
 static const int AUTH_DELAY_EXPIRATION_SECONDS = 60;
 static const char* DEFAULT_COMMAND = BINDIR "/msmtp -f %F --";
-static const size_t SMTP_BUFSIZE = 1024; /* must be at least 512 according to RFC2821 */
+#define SMTP_BUFSIZE 1024 /* must be at least 512 according to RFC2821 */
 static const size_t CMD_BLOCK_SIZE = 4096; /* initial buffer size for command */
 static const size_t CMD_MAX_BLOCKS = 16; /* limit memory allocation */
 
@@ -143,23 +147,161 @@ log_msg(log_t* log,
     }
 }
 
-/* Read SMTP command from client */
-int read_smtp_cmd(FILE* in, char* buf, int bufsize)
+/* Get the local and remote IP addresses and host names */
+
+typedef struct {
+    char local_ip[INET6_ADDRSTRLEN+1];
+    char local_name[NI_MAXHOST];
+    char remote_ip[INET6_ADDRSTRLEN+1];
+    char remote_name[NI_MAXHOST];
+} connection_info_t;
+
+void get_connection_info(int socket, connection_info_t* info)
 {
-    char *errstr = NULL;
-    size_t len = 0;
-    if (stream_gets(in, buf, bufsize, &len, &errstr) != STREAM_EOK) {
+    struct sockaddr_storage ss;
+    socklen_t ss_len;
+    ss_len = sizeof(ss);
+    info->local_ip[0] = '\0';
+    info->local_name[0] = '\0';
+    if (getsockname(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
+        if (ss.ss_family == AF_INET6) {
+            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->local_ip, sizeof(info->local_ip));
+        } else if (ss.ss_family == AF_INET) {
+            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->local_ip, sizeof(info->local_ip));
+        }
+        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->local_name, sizeof(info->local_name), NULL, 0, NI_NAMEREQD);
+    }
+    ss_len = sizeof(ss);
+    info->remote_ip[0] = '\0';
+    info->remote_name[0] = '\0';
+    if (getpeername(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
+        if (ss.ss_family == AF_INET6) {
+            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->remote_ip, sizeof(info->remote_ip));
+        } else if (ss.ss_family == AF_INET) {
+            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->remote_ip, sizeof(info->remote_ip));
+        }
+        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->remote_name, sizeof(info->remote_name), NULL, 0, NI_NAMEREQD);
+    }
+}
+
+/* Read SMTP command from client */
+
+typedef struct {
+    log_t log;
+    int fd_in;
+    int fd_out;
+    connection_info_t info;
+#ifdef HAVE_TLS
+    mtls_t mtls;
+#endif /* HAVE_TLS */
+    char buffer[SMTP_BUFSIZE];
+    readbuf_t readbuf;
+} smtp_session_t;
+
+void smtp_session_init(smtp_session_t* session,
+        int log_to_syslog, const char* log_file,
+        int fd_in, int fd_out)
+{
+    log_open(log_to_syslog, log_file, &session->log);
+    session->fd_in = fd_in;
+    session->fd_out = fd_out;
+    get_connection_info(fd_in, &session->info);
+#ifdef HAVE_TLS
+    mtls_clear(&session->mtls);
+#endif
+    readbuf_init(&session->readbuf);
+}
+
+void smtp_session_close(smtp_session_t* session)
+{
+#ifdef HAVE_TLS
+    mtls_close(&session->mtls);
+#endif
+    log_close(&session->log);
+}
+
+int smtp_gets(smtp_session_t* session, size_t *len)
+{
+    char* errstr = NULL;
+    int e = 0;
+
+#ifdef HAVE_TLS
+    if (mtls_is_active(&session->mtls)) {
+        e = (mtls_gets(&session->mtls, &(session->readbuf),
+                    session->buffer, sizeof(session->buffer),
+                    len, &errstr) != TLS_EOK);
+    } else {
+#endif /* HAVE_TLS */
+        e = (net_gets(session->fd_in, &(session->readbuf),
+                    session->buffer, sizeof(session->buffer),
+                    len, &errstr) != NET_EOK);
+#ifdef HAVE_TLS
+    }
+#endif /* HAVE_TLS */
+    if (e) {
+        *len = 0;
+        log_msg(&session->log, log_error, "input error: %s", errstr);
         free(errstr);
         return 1;
     }
-    if (len == 0)
-        return 1;
-    if (buf[len - 1] != '\n')
-        return 1;
-    buf[len - 1] = '\0';
-    if (len - 1 > 0 && buf[len - 2] == '\r')
-        buf[len - 2] = '\0';
     return 0;
+}
+
+int smtp_read_line(smtp_session_t* session)
+{
+    size_t l;
+    if (smtp_gets(session, &l) != 0) {
+        return 1;
+    }
+    if (l < 1 || session->buffer[l - 1] != '\n') {
+        log_msg(&session->log, log_error, "client sent invalid command (too short or too long)");
+        return 1;
+    }
+    session->buffer[l - 1] = '\0';
+    if (l >= 2 && session->buffer[l - 2] == '\r') {
+        session->buffer[l - 2] = '\0';
+    }
+    return 0;
+}
+
+#ifdef __GNUC__
+int smtp_write_line(smtp_session_t* session, const char *format, ...)
+    __attribute__ ((format (printf, 2, 3)));
+#endif
+
+int smtp_write_line(smtp_session_t* session, const char *format, ...)
+{
+    char line[SMTP_BUFSIZE];
+    int count;
+    va_list args;
+
+    va_start(args, format);
+    count = vsnprintf(line, sizeof(line) - 2, format, args);
+    va_end(args);
+    if (count < 0 || count >= (int)sizeof(line) - 2) {
+        log_msg(&session->log, log_error, "cannot send SMTP line");
+        return 1;
+    }
+    line[count++] = '\r';
+    line[count++] = '\n';
+    line[count] = '\0';
+
+    char* errstr = NULL;
+    int e = 0;
+#ifdef HAVE_TLS
+    if (mtls_is_active(&session->mtls)) {
+        e = (mtls_puts(&session->mtls, line, count, &errstr) != TLS_EOK);
+    } else {
+#endif /* HAVE_TLS */
+        e = (net_puts(session->fd_out, line, count, &errstr) != NET_EOK);
+#ifdef HAVE_TLS
+    }
+#endif /* HAVE_TLS */
+    if (e != 0) {
+        log_msg(&session->log, log_error, "output error: %s", errstr);
+        free(errstr);
+    }
+    return e;
 }
 
 /* Read a mail address enclosed in < and > */
@@ -212,7 +354,7 @@ int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen)
 }
 
 /* Pipe a mail */
-int smtp_pipe(FILE* in, FILE* pipe, char* buf, size_t bufsize)
+int smtp_pipe(smtp_session_t* session, FILE* pipe)
 {
     int line_starts;
     int line_continues;
@@ -221,28 +363,26 @@ int smtp_pipe(FILE* in, FILE* pipe, char* buf, size_t bufsize)
 
     line_continues = 0;
     for (;;) {
-        char *errstr = NULL;
         line_starts = !line_continues;
-        if (stream_gets(in, buf, bufsize, &len, &errstr) != STREAM_EOK) {
-            free(errstr);
+        if (smtp_gets(session, &len) != 0) {
             return 1;
         }
         if (len == 0)
             break;
-        if (buf[len - 1] == '\n') {
+        if (session->buffer[len - 1] == '\n') {
             /* first case: we have a line end */
-            buf[--len] = '\0';
-            if (len > 0 && buf[len - 1] == '\r')
-                buf[--len] = '\0';
+            session->buffer[--len] = '\0';
+            if (len > 0 && session->buffer[len - 1] == '\r')
+                session->buffer[--len] = '\0';
             line_continues = 0;
-        } else if (len == bufsize - 1) {
+        } else if (len == sizeof(session->buffer) - 1) {
             /* second case: the line continues */
-            if (buf[len - 1] == '\r') {
+            if (session->buffer[len - 1] == '\r') {
                 /* We have CRLF that is divided by the buffer boundary. Since CR
                  * may not appear alone in a mail according to RFC2822, we
                  * know that the next buffer will be "\n\0", so it's safe to
                  * just delete the CR. */
-                buf[--len] = '\0';
+                session->buffer[--len] = '\0';
             }
             line_continues = 1;
         } else {
@@ -250,14 +390,14 @@ int smtp_pipe(FILE* in, FILE* pipe, char* buf, size_t bufsize)
              * character */
             line_continues = 0;
         }
-        p = buf;
-        if (line_starts && buf[0] == '.') {
-            if (buf[1] == '\0') {
+        p = session->buffer;
+        if (line_starts && session->buffer[0] == '.') {
+            if (session->buffer[1] == '\0') {
                 /* end of mail */
                 break;
             } else {
                 /* remove leading dot */
-                p = buf + 1;
+                p = session->buffer + 1;
                 len--;
             }
         }
@@ -271,43 +411,6 @@ int smtp_pipe(FILE* in, FILE* pipe, char* buf, size_t bufsize)
     return 0;
 }
 
-/* Get the local and remote IP addresses and host names */
-
-typedef struct {
-    char local_ip[INET6_ADDRSTRLEN+1];
-    char local_name[NI_MAXHOST];
-    char remote_ip[INET6_ADDRSTRLEN+1];
-    char remote_name[NI_MAXHOST];
-} connection_info_t;
-
-void get_connection_info(int socket, connection_info_t* info)
-{
-    struct sockaddr_storage ss;
-    socklen_t ss_len;
-    ss_len = sizeof(ss);
-    info->local_ip[0] = '\0';
-    info->local_name[0] = '\0';
-    if (getsockname(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
-        if (ss.ss_family == AF_INET6) {
-            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->local_ip, sizeof(info->local_ip));
-        } else if (ss.ss_family == AF_INET) {
-            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->local_ip, sizeof(info->local_ip));
-        }
-        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->local_name, sizeof(info->local_name), NULL, 0, NI_NAMEREQD);
-    }
-    ss_len = sizeof(ss);
-    info->remote_ip[0] = '\0';
-    info->remote_name[0] = '\0';
-    if (getpeername(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
-        if (ss.ss_family == AF_INET6) {
-            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->remote_ip, sizeof(info->remote_ip));
-        } else if (ss.ss_family == AF_INET) {
-            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->remote_ip, sizeof(info->remote_ip));
-        }
-        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->remote_name, sizeof(info->remote_name), NULL, 0, NI_NAMEREQD);
-    }
-}
-
 /* SMTP session with input and output from FILE descriptors.
  * Mails are piped to the given command, where the first occurrence of %F
  * will be replaced with the envelope-from address, and all recipient addresses
@@ -318,13 +421,12 @@ void get_connection_info(int socket, connection_info_t* info)
  * 1 if the session had errors and/or was aborted
  * 2 same as 1 and the session had authentication failures
  * */
-int msmtpd_session(log_t* log,
-        FILE* in, FILE* out,
-        const connection_info_t* info,
+int msmtpd_session(smtp_session_t* session,
+        const char* tls_cert_file, const char* tls_key_file,
+        const char* tls_priorities, int tls_starttls,
         const char* command,
         const char* user, const char* password, int impose_auth_delay)
 {
-    char buf[SMTP_BUFSIZE];
     char buf2[SMTP_BUFSIZE];
     char ehlo_name[SMTP_BUFSIZE];
     size_t addrlen;
@@ -338,53 +440,138 @@ int msmtpd_session(log_t* log,
     int pipe_status;
     size_t i;
 
-    log_msg(log, log_info, "starting SMTP session");
-    setlinebuf(out);
-    fprintf(out, "220 localhost ESMTP msmtpd\r\n");
-    /* expect EHLO or HELO */
-    if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-        log_msg(log, log_error, "client did not send initial command, session aborted");
-        return 1;
-    }
-    if (strncasecmp(buf, "EHLO ", 5) != 0 && strncasecmp(buf, "HELO ", 5) != 0) {
-        fprintf(out, "500 Expected EHLO or HELO\r\n");
-        log_msg(log, log_error, "client did not start with EHLO or HELO, session aborted");
-        return 1;
-    }
-    /* save EHLO name for the Received header, but sanitize it */
-    if (buf[5] == '\0') {
-        strcpy(ehlo_name, "unknown");
-    } else {
-        strcpy(ehlo_name, buf + 5);
-        for (i = 0; ehlo_name[i]; i++) {
-            if (!((i == 0 && ehlo_name[i] == '[') || (ehlo_name[i + 1] == '\0' && ehlo_name[i] == ']')
-                        || (ehlo_name[i] >= 'a' && ehlo_name[i] <= 'z')
-                        || (ehlo_name[i] >= 'A' && ehlo_name[i] <= 'Z')
-                        || (ehlo_name[i] >= '0' && ehlo_name[i] <= '9')
-                        || (ehlo_name[i] == '.' || ehlo_name[i] == ':' || ehlo_name[i] == '-'))) {
-                strcpy(ehlo_name, "invalid");
-                break;
+#if HAVE_TLS
+    if (tls_cert_file) {
+        char* errstr = NULL;
+        log_msg(&session->log, log_info, "initializing TLS");
+        if (mtls_init_server(&session->mtls, tls_cert_file, tls_key_file, tls_priorities, &errstr) != TLS_EOK) {
+            log_msg(&session->log, log_error, "TLS initialization failed: %s", errstr);
+            free(errstr);
+            return 1;
+        }
+        if (!tls_starttls) {
+            log_msg(&session->log, log_info, "starting TLS");
+            char* param_description = NULL;
+            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &param_description, &errstr) != TLS_EOK) {
+                log_msg(&session->log, log_error, "%s", errstr);
+                free(errstr);
+                return 1;
             }
+            log_msg(&session->log, log_info, "TLS established: %s", param_description);
+            free(param_description);
         }
     }
-    /* send EHLO/HELO response */
-    if (user && strncasecmp(buf, "EHLO ", 5) == 0) {
-        fprintf(out, "250-localhost\r\n");
-        fprintf(out, "250 AUTH PLAIN\r\n");
-    } else {
-        fprintf(out, "250 localhost\r\n");
-    }
-    if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-        log_msg(log, log_error, "client did not send second command, session aborted");
+#else
+    (void)tls_cert_file;
+    (void)tls_key_file;
+    (void)tls_priorities;
+    (void)tls_starttls;
+#endif
+    log_msg(&session->log, log_info, "starting SMTP session");
+    if (smtp_write_line(session, "220 localhost ESMTP msmtpd") != 0)
         return 1;
+    /* expect EHLO or HELO first, and again in case of STARTTLS */
+    if (smtp_read_line(session) != 0) {
+        log_msg(&session->log, log_error, "client did not send initial command, session aborted");
+        return 1;
+    }
+    for (;;) {
+        if (strncasecmp(session->buffer, "EHLO ", 5) != 0 && strncasecmp(session->buffer, "HELO ", 5) != 0) {
+            smtp_write_line(session, "500 Expected EHLO or HELO");
+            log_msg(&session->log, log_error, "client did not send expected EHLO or HELO, session aborted");
+            return 1;
+        }
+        /* save EHLO name for the Received header, but sanitize it */
+        if (session->buffer[5] == '\0') {
+            strcpy(ehlo_name, "unknown");
+        } else {
+            strcpy(ehlo_name, session->buffer + 5);
+            for (i = 0; ehlo_name[i]; i++) {
+                if (!((i == 0 && ehlo_name[i] == '[') || (ehlo_name[i + 1] == '\0' && ehlo_name[i] == ']')
+                            || (ehlo_name[i] >= 'a' && ehlo_name[i] <= 'z')
+                            || (ehlo_name[i] >= 'A' && ehlo_name[i] <= 'Z')
+                            || (ehlo_name[i] >= '0' && ehlo_name[i] <= '9')
+                            || (ehlo_name[i] == '.' || ehlo_name[i] == ':' || ehlo_name[i] == '-'))) {
+                    strcpy(ehlo_name, "invalid");
+                    break;
+                }
+            }
+        }
+        /* send EHLO/HELO response */
+        int tls_active = 0;
+#if HAVE_TLS
+        tls_active = mtls_is_active(&session->mtls);
+#endif
+        int advertise_starttls = 0;
+        int advertise_auth_plain = 0;
+        if (strncasecmp(session->buffer, "EHLO ", 5) == 0) {
+            if (!tls_active && tls_cert_file && tls_starttls) {
+                advertise_starttls = 1;
+            }
+            if (user && (tls_active || !tls_cert_file)) {
+                advertise_auth_plain = 1;
+            }
+        }
+        if (smtp_write_line(session, "250%clocalhost", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
+            return 1;
+        if (advertise_starttls) {
+            if (smtp_write_line(session, "250%cSTARTTLS", advertise_auth_plain ? '-' : ' ') != 0)
+                return 1;
+        }
+        if (advertise_auth_plain) {
+            if (smtp_write_line(session, "250 AUTH PLAIN") != 0)
+                return 1;
+        }
+        if (smtp_read_line(session) != 0) {
+            log_msg(&session->log, log_error, "client did not send command after EHLO/HELO, session aborted");
+            return 1;
+        }
+        if (tls_active || !tls_cert_file) {
+            break;
+        }
+        if (!tls_active && tls_cert_file && tls_starttls && strcasecmp(session->buffer, "STARTTLS") == 0) {
+            if (!readbuf_is_empty(&session->readbuf)) {
+                log_msg(&session->log, log_error, "client tried to inject commands after STARTTLS; aborting session");
+                smtp_write_line(session, "554 Error: pipelining not allowed");
+                return 1;
+            }
+#if HAVE_TLS
+            /* If any unsolicited data is still sitting in the socket, it will be
+             * interpreted as part of the handshake, which will then fail. */
+            if (smtp_write_line(session, "220 Ok") != 0)
+                return 1;
+            log_msg(&session->log, log_info, "starting TLS");
+            char* errstr = NULL;
+            char* param_description = NULL;
+            if (mtls_start(&session->mtls, session->fd_in, session->fd_out, NULL, &param_description, &errstr) != TLS_EOK) {
+                log_msg(&session->log, log_error, "%s", errstr);
+                free(errstr);
+                return 1;
+            }
+            log_msg(&session->log, log_info, "TLS established: %s", param_description);
+            free(param_description);
+            if (smtp_read_line(session) != 0) {
+                log_msg(&session->log, log_error, "client did not send command after STARTTLS, session aborted");
+                return 1;
+            }
+#else
+            /* can never be reached, but just to make sure... */
+            log_msg(&session->log, log_error, "internal error: TLS support unavailable");
+            smtp_write_line(session, "554 Internal error");
+            return 1;
+#endif
+        } else {
+            break;
+        }
     }
 
     /* allow unlimited NOOP or RSET before anything interesting happens */
     for (;;) {
-        if (strcasecmp(buf, "NOOP") == 0 || strcasecmp(buf, "RSET") == 0) {
-            fprintf(out, "250 Ok\r\n");
-            if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-                log_msg(log, log_error, "client did not send command after NOOP or RSET, session aborted");
+        if (strcasecmp(session->buffer, "NOOP") == 0 || strcasecmp(session->buffer, "RSET") == 0) {
+            if (smtp_write_line(session, "250 Ok") != 0)
+                return 1;
+            if (smtp_read_line(session) != 0) {
+                log_msg(&session->log, log_error, "client did not send command after NOOP or RSET, session aborted");
                 return 1;
             }
         } else {
@@ -394,26 +581,28 @@ int msmtpd_session(log_t* log,
 
     /* authentication */
     if (user) {
-        if (strcasecmp(buf, "QUIT") == 0) {
-            fprintf(out, "221 Bye\r\n");
-            log_msg(log, log_info, "client ended session");
+        if (strcasecmp(session->buffer, "QUIT") == 0) {
+            log_msg(&session->log, log_info, "client ended session");
+            if (smtp_write_line(session, "221 Bye") != 0)
+                return 1;
             return 0;
         }
-        if (strncasecmp(buf, "AUTH PLAIN", 10) != 0) {
-            fprintf(out, "530 Authentication required\r\n");
-            log_msg(log, log_info, "client did not authenticate, session aborted");
+        if (strncasecmp(session->buffer, "AUTH PLAIN", 10) != 0) {
+            smtp_write_line(session, "530 Authentication required");
+            log_msg(&session->log, log_info, "client did not authenticate, session aborted");
             return 1;
         }
         const char* b64 = NULL;
-        if (buf[10] == ' ') {
-            b64 = buf + 11;
+        if (session->buffer[10] == ' ') {
+            b64 = session->buffer + 11;
         } else {
-            fprintf(out, "334 \r\n");
-            if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-                log_msg(log, log_error, "client did not send authentication information, session aborted");
+            if (smtp_write_line(session, "334 ") != 0)
+                return 1;
+            if (smtp_read_line(session) != 0) {
+                log_msg(&session->log, log_error, "client did not send authentication information, session aborted");
                 return 1;
             }
-            b64 = buf;
+            b64 = session->buffer;
         }
         size_t buf2_len = SMTP_BUFSIZE;
         bool r = base64_decode_ctx(NULL, b64, strlen(b64), buf2, &buf2_len);
@@ -431,15 +620,16 @@ int msmtpd_session(log_t* log,
         if (impose_auth_delay)
             sleep(AUTH_DELAY_SECONDS);
         if (!authenticated) {
-            fprintf(out, "535 Authentication failed\r\n");
-            log_msg(log, log_error, "authentication failed, session aborted");
+            log_msg(&session->log, log_error, "authentication failed, session aborted");
+            smtp_write_line(session, "535 Authentication failed");
             return 2;
         } else {
-            fprintf(out, "235 Authentication successful\r\n");
-            log_msg(log, log_info, "authenticated user %s", user);
+            log_msg(&session->log, log_info, "authenticated user %s", user);
+            if (smtp_write_line(session, "235 Authentication successful") != 0)
+                return 1;
         }
-        if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-            log_msg(log, log_error, "client did not send command after authentication, session aborted");
+        if (smtp_read_line(session) != 0) {
+            log_msg(&session->log, log_error, "client did not send command after authentication, session aborted");
             return 1;
         }
     }
@@ -450,10 +640,11 @@ int msmtpd_session(log_t* log,
         /* allow unlimited NOOP or RSET before the transaction;
          * note that we do not support either command within a transaction (for simplicity) */
         for (;;) {
-            if (strcasecmp(buf, "NOOP") == 0 || strcasecmp(buf, "RSET") == 0) {
-                fprintf(out, "250 Ok\r\n");
-                if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-                    log_msg(log, log_error, "client did not send command after NOOP or RSET, session aborted");
+            if (strcasecmp(session->buffer, "NOOP") == 0 || strcasecmp(session->buffer, "RSET") == 0) {
+                if (smtp_write_line(session, "250 Ok") != 0)
+                    return 1;
+                if (smtp_read_line(session) != 0) {
+                    log_msg(&session->log, log_error, "client did not send command after NOOP or RSET, session aborted");
                     return 1;
                 }
             } else {
@@ -465,19 +656,20 @@ int msmtpd_session(log_t* log,
         envfrom_was_handled = 0;
         recipient_was_seen = 0;
 
-        if (strncasecmp(buf, "MAIL FROM:", 10) != 0 && strcasecmp(buf, "QUIT") != 0) {
-            fprintf(out, "500 Expected MAIL FROM:<addr> or QUIT\r\n");
-            log_msg(log, log_error, "client did not send MAIL FROM or QUIT, session aborted");
+        if (strncasecmp(session->buffer, "MAIL FROM:", 10) != 0 && strcasecmp(session->buffer, "QUIT") != 0) {
+            log_msg(&session->log, log_error, "client did not send MAIL FROM or QUIT, session aborted");
+            smtp_write_line(session, "500 Expected MAIL FROM:<addr> or QUIT");
             return 1;
         }
-        if (strcasecmp(buf, "QUIT") == 0) {
-            fprintf(out, "221 Bye\r\n");
-            log_msg(log, log_info, "client ended session");
+        if (strcasecmp(session->buffer, "QUIT") == 0) {
+            log_msg(&session->log, log_info, "client ended session");
+            if (smtp_write_line(session, "221 Bye") != 0)
+                return 1;
             return 0;
         }
-        if (get_addr(buf + 10, buf2, 1, &addrlen) != 0) {
-            fprintf(out, "501 Invalid address\r\n");
-            log_msg(log, log_error, "invalid address in MAIL FROM, session aborted");
+        if (get_addr(session->buffer + 10, buf2, 1, &addrlen) != 0) {
+            log_msg(&session->log, log_error, "invalid address in MAIL FROM, session aborted");
+            smtp_write_line(session, "501 Invalid address");
             return 1;
         }
 
@@ -486,8 +678,8 @@ int msmtpd_session(log_t* log,
             cmd_blocks++;
         cmd = malloc(cmd_blocks * CMD_BLOCK_SIZE);
         if (!cmd) {
-            fprintf(out, "554 %s\r\n", strerror(ENOMEM));
-            log_msg(log, log_error, "%s, session aborted", strerror(ENOMEM));
+            log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
+            smtp_write_line(session, "554 %s", strerror(ENOMEM));
             return 1;
         }
 
@@ -503,50 +695,51 @@ int msmtpd_session(log_t* log,
                 i++;
             }
         }
-        fprintf(out, "250 Ok\r\n");
+        if (smtp_write_line(session, "250 Ok") != 0)
+            return 1;
 
         for (;;) {
-            if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-                log_msg(log, log_error, "client did not send command, session aborted");
+            if (smtp_read_line(session) != 0) {
+                log_msg(&session->log, log_error, "client did not send command, session aborted");
                 free(cmd);
                 return 1;
             }
             if (!recipient_was_seen) {
-                if (strncasecmp(buf, "RCPT TO:", 8) != 0) {
-                    fprintf(out, "500 Expected RCPT TO:<addr>\r\n");
-                    log_msg(log, log_error, "client did not send RCPT TO, session aborted");
+                if (strncasecmp(session->buffer, "RCPT TO:", 8) != 0) {
+                    smtp_write_line(session, "500 Expected RCPT TO:<addr>");
+                    log_msg(&session->log, log_error, "client did not send RCPT TO, session aborted");
                     free(cmd);
                     return 1;
                 }
             } else {
-                if (strncasecmp(buf, "RCPT TO:", 8) != 0 && strcasecmp(buf, "DATA") != 0) {
-                    fprintf(out, "500 Expected RCPT TO:<addr> or DATA\r\n");
-                    log_msg(log, log_error, "client did not send RCPT TO or DATA, session aborted");
+                if (strncasecmp(session->buffer, "RCPT TO:", 8) != 0 && strcasecmp(session->buffer, "DATA") != 0) {
+                    smtp_write_line(session, "500 Expected RCPT TO:<addr> or DATA");
+                    log_msg(&session->log, log_error, "client did not send RCPT TO or DATA, session aborted");
                     free(cmd);
                     return 1;
                 }
             }
-            if (strcasecmp(buf, "DATA") == 0) {
+            if (strcasecmp(session->buffer, "DATA") == 0) {
                 break;
             } else {
-                if (get_addr(buf + 8, buf2, 0, &addrlen) != 0) {
-                    fprintf(out, "501 Invalid address\r\n");
-                    log_msg(log, log_error, "invalid address in RCPT TO, session aborted");
+                if (get_addr(session->buffer + 8, buf2, 0, &addrlen) != 0) {
+                    smtp_write_line(session, "501 Invalid address");
+                    log_msg(&session->log, log_error, "invalid address in RCPT TO, session aborted");
                     free(cmd);
                     return 1;
                 }
                 if (cmd_index + 1 + addrlen + 1 >= cmd_blocks * CMD_BLOCK_SIZE) {
                     cmd_blocks++;
                     if (cmd_blocks > CMD_MAX_BLOCKS) {
-                        fprintf(out, "554 Too many recipients\r\n");
-                        log_msg(log, log_error, "too many recipients, session aborted");
+                        smtp_write_line(session, "554 Too many recipients");
+                        log_msg(&session->log, log_error, "too many recipients, session aborted");
                         free(cmd);
                         return 1;
                     }
                     tmpcmd = realloc(cmd, cmd_blocks * CMD_BLOCK_SIZE);
                     if (!tmpcmd) {
-                        fprintf(out, "554 %s\r\n", strerror(ENOMEM));
-                        log_msg(log, log_error, "%s, session aborted", strerror(ENOMEM));
+                        smtp_write_line(session, "554 %s", strerror(ENOMEM));
+                        log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
                         free(cmd);
                         return 1;
                     }
@@ -555,42 +748,43 @@ int msmtpd_session(log_t* log,
                 cmd[cmd_index++] = ' ';
                 memcpy(cmd + cmd_index, buf2, addrlen);
                 cmd_index += addrlen;
-                fprintf(out, "250 Ok\r\n");
+                if (smtp_write_line(session, "250 Ok") != 0)
+                    return 1;
                 recipient_was_seen = 1;
             }
         }
         cmd[cmd_index++] = '\0';
 
-        log_msg(log, log_info, "pipe command is %s", cmd);
+        log_msg(&session->log, log_info, "pipe command is %s", cmd);
         pipe = popen(cmd, "w");
         free(cmd);
         if (!pipe) {
-            fprintf(out, "554 Cannot start pipe command\r\n");
-            log_msg(log, log_error, "cannot start pipe command, session aborted");
+            smtp_write_line(session, "554 Cannot start pipe command");
+            log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
             return 1;
         }
         /* first add a Received: header */
         char rfc2822_timestamp[32];
         print_time_rfc2822(time(NULL), rfc2822_timestamp);
         fprintf(pipe, "Received: from %s (", ehlo_name);
-        if (info->remote_name[0])
-            fprintf(pipe, "%s ", info->remote_name);
-        fprintf(pipe, "[%s])\r\n\tby ", info->remote_ip);
-        if (info->local_name[0])
-            fprintf(pipe, "%s ", info->local_name);
-        fprintf(pipe, "[%s] (msmtpd) with ESMTP;\r\n", info->local_ip);
+        if (session->info.remote_name[0])
+            fprintf(pipe, "%s ", session->info.remote_name);
+        fprintf(pipe, "[%s])\r\n\tby ", session->info.remote_ip);
+        if (session->info.local_name[0])
+            fprintf(pipe, "%s ", session->info.local_name);
+        fprintf(pipe, "[%s] (msmtpd) with ESMTP;\r\n", session->info.local_ip);
         fprintf(pipe, "\t%s\r\n", rfc2822_timestamp);
         /* then pipe the mail */
-        fprintf(out, "354 Send data\r\n");
-        if (smtp_pipe(in, pipe, buf, SMTP_BUFSIZE) != 0) {
-            fprintf(out, "554 Cannot pipe mail to command\r\n");
-            log_msg(log, log_error, "cannot pipe mail to command, session aborted");
+        smtp_write_line(session, "354 Send data");
+        if (smtp_pipe(session, pipe) != 0) {
+            smtp_write_line(session, "554 Cannot pipe mail to command");
+            log_msg(&session->log, log_error, "cannot pipe mail to command, session aborted");
             return 1;
         }
         pipe_status = pclose(pipe);
         if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
-            fprintf(out, "554 Pipe command failed to execute\r\n");
-            log_msg(log, log_error, "pipe command failed to execute, session aborted");
+            smtp_write_line(session, "554 Pipe command failed to execute");
+            log_msg(&session->log, log_error, "pipe command failed to execute, session aborted");
             return 1;
         } else if (WEXITSTATUS(pipe_status) != 0) {
             int return_code = 554; /* permanent error */
@@ -614,15 +808,16 @@ int msmtpd_session(log_t* log,
             default:
                 break;
             }
-            fprintf(out, "%d Pipe command reported error %d\r\n", return_code, WEXITSTATUS(pipe_status));
-            log_msg(log, log_error, "pipe command reported error %d, session aborted", WEXITSTATUS(pipe_status));
+            smtp_write_line(session, "%d Pipe command reported error %d", return_code, WEXITSTATUS(pipe_status));
+            log_msg(&session->log, log_error, "pipe command reported error %d, session aborted", WEXITSTATUS(pipe_status));
             return 1;
         }
 
-        fprintf(out, "250 Ok, mail was piped\r\n");
-        log_msg(log, log_info, "mail was piped successfully");
-        if (read_smtp_cmd(in, buf, SMTP_BUFSIZE) != 0) {
-            log_msg(log, log_info, "client ended session without sending QUIT");
+        if (smtp_write_line(session, "250 Ok, mail was piped") != 0)
+            return 1;
+        log_msg(&session->log, log_info, "mail was piped successfully");
+        if (smtp_read_line(session) != 0) {
+            log_msg(&session->log, log_info, "client ended session without sending QUIT");
             break; /* ignore missing QUIT */
         }
     }
@@ -662,6 +857,9 @@ int parse_command_line(int argc, char* argv[],
         int* print_version, int* print_help,
         int* inetd,
         const char** interface, int* port,
+        const char** tls_cert_file, const char** tls_key_file,
+        const char** tls_priorities,
+        int* tls_starttls,
         int* log_to_syslog, const char** log_file,
         const char** command,
         char** user, char** password)
@@ -674,7 +872,11 @@ int parse_command_line(int argc, char* argv[],
         msmtpd_option_interface,
         msmtpd_option_log,
         msmtpd_option_command,
-        msmtpd_option_auth
+        msmtpd_option_auth,
+        msmtpd_option_tls_cert_file,
+        msmtpd_option_tls_key_file,
+        msmtpd_option_tls_priorities,
+        msmtpd_option_tls_starttls,
     };
 
     struct option options[] = {
@@ -686,6 +888,10 @@ int parse_command_line(int argc, char* argv[],
         { "log", required_argument, 0, msmtpd_option_log },
         { "command", required_argument, 0, msmtpd_option_command },
         { "auth", required_argument, 0, msmtpd_option_auth },
+        { "tls-cert-file", required_argument, 0, msmtpd_option_tls_cert_file },
+        { "tls-key-file", required_argument, 0, msmtpd_option_tls_key_file },
+        { "tls-priorities", required_argument, 0, msmtpd_option_tls_priorities },
+        { "tls-starttls", no_argument, 0, msmtpd_option_tls_starttls },
         { 0, 0, 0, 0 }
     };
 
@@ -763,6 +969,18 @@ int parse_command_line(int argc, char* argv[],
                 }
             }
             break;
+        case msmtpd_option_tls_cert_file:
+            *tls_cert_file = xstrdup(optarg);
+            break;
+        case msmtpd_option_tls_key_file:
+            *tls_key_file = xstrdup(optarg);
+            break;
+        case msmtpd_option_tls_priorities:
+            *tls_priorities = xstrdup(optarg);
+            break;
+        case msmtpd_option_tls_starttls:
+            *tls_starttls = 1;
+            break;
         default:
             return 1;
             break;
@@ -787,6 +1005,10 @@ int main(int argc, char* argv[])
     int inetd = 0;
     const char* interface = DEFAULT_INTERFACE;
     int port = DEFAULT_PORT;
+    const char* tls_cert_file = NULL;
+    const char* tls_key_file = NULL;
+    const char* tls_priorities = NULL;
+    int tls_starttls = 0;
     int log_to_syslog = 0;
     const char* log_file = NULL;
     const char* command = DEFAULT_COMMAND;
@@ -797,6 +1019,9 @@ int main(int argc, char* argv[])
     if (parse_command_line(argc, argv,
                 &print_version, &print_help,
                 &inetd, &interface, &port,
+                &tls_cert_file, &tls_key_file,
+                &tls_priorities,
+                &tls_starttls,
                 &log_to_syslog, &log_file,
                 &command,
                 &user, &password) != 0) {
@@ -825,7 +1050,22 @@ int main(int argc, char* argv[])
         printf("                  the password will be retrieved from the given\n");
         printf("                  passwordeval command or, if none is given, from\n");
         printf("                  the key ring or, if that fails, from a prompt.\n");
+        printf("  --tls-cert=FILE TLS certificate in PEM format.\n");
+        printf("  --tls-key=FILE  TLS key in PEM format.\n");
+        printf("  --tls-priorities=STRING TLS priority string (optional).\n");
+        printf("  --tls-starttls  TLS in STARTTLS mode instead of immediate mode.\n");
         return exit_ok;
+    }
+    if (tls_cert_file || tls_key_file || tls_priorities || tls_starttls) {
+#if HAVE_TLS
+        if (!tls_cert_file || !tls_key_file) {
+            fprintf(stderr, "TLS requires both --tls-cert-file and --tls-key-file.\n");
+            return exit_not_running;
+        }
+#else
+        fprintf(stderr, "This version of msmtpd was built without TLS support.\n");
+        return exit_not_running;
+#endif
     }
 
     /* Do it */
@@ -833,15 +1073,16 @@ int main(int argc, char* argv[])
     int ret = exit_ok;
     signal(SIGPIPE, SIG_IGN); /* Do not terminate when piping fails; we want to handle that error */
     if (inetd) {
-        /* We are no daemon, so we can just signal error with exit status 1 and success with 0 */
-        log_t log;
-        log_open(log_to_syslog, log_file, &log);
+        /* Initialize session */
+        smtp_session_t session;
+        smtp_session_init(&session, log_to_syslog, log_file, fileno(stdin), fileno(stdout));
         int impose_auth_delay = 1; /* since we cannot keep track of auth failures in inetd mode */
-        get_connection_info(fileno(stdin), &info);
-        ret = msmtpd_session(&log, stdin, stdout, &info, command,
-                user, password, impose_auth_delay);
+        ret = msmtpd_session(&session,
+                tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
+                command, user, password, impose_auth_delay);
+        smtp_session_close(&session);
+        /* We are no daemon, so we can just signal error with exit status 1 and success with 0 */
         ret = (ret == 0 ? 0 : 1);
-        log_close(&log);
     } else {
         int ipv6;
         struct sockaddr_in6 sa6;
@@ -936,17 +1177,17 @@ int main(int argc, char* argv[])
                 }
                 signal(SIGTERM, SIG_IGN); /* A running session should not be terminated */
                 signal(SIGCHLD, SIG_DFL); /* Make popen()/pclose() work again */
-                log_t log;
-                log_open(log_to_syslog, log_file, &log);
-                log_msg(&log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
+                smtp_session_t session;
+                smtp_session_init(&session, log_to_syslog, log_file, conn_fd, conn_fd);
+                log_msg(&session.log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
                         info.remote_ip, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
                         MAX_ACTIVE_SESSIONS, impose_auth_delay ? "yes" : "no");
-                FILE* conn = fdopen(conn_fd, "rb+");
-                int ret = msmtpd_session(&log, conn, conn, &info, command,
-                        user, password, impose_auth_delay);
-                fclose(conn);
-                log_msg(&log, log_info, "connection closed");
-                log_close(&log);
+                int ret = msmtpd_session(&session,
+                        tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
+                        command, user, password, impose_auth_delay);
+                log_msg(&session.log, log_info, "closing connection");
+                smtp_session_close(&session);
+                close(conn_fd);
                 exit(ret);
             } else {
                 /* Parent process */

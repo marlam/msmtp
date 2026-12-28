@@ -40,6 +40,8 @@ if BUILD_MSMTPD
 bin_PROGRAMS += msmtpd
 msmtpd_SOURCES = \
 	msmtpd.c \
+	net.c net.h \
+	readbuf.c readbuf.h \
 	base64.c base64.h \
 	eval.c eval.h \
 	password.c password.h \
@@ -47,5 +49,14 @@ msmtpd_SOURCES = \
 	tools.c tools.h \
 	xalloc.c xalloc.h \
 	netrc.c netrc.h
-msmtpd_LDADD =  $(libsecret_LIBS) $(LIBINTL)
+msmtpd_LDADD =  $(tls_LIBS) $(libidn2_LIBS) $(libsecret_LIBS) $(LIBINTL)
+if HAVE_TLS
+msmtpd_SOURCES += mtls.c mtls.h
+endif
+if HAVE_GNUTLS
+msmtpd_SOURCES += mtls-gnutls.c
+endif
+if HAVE_LIBTLS
+msmtpd_SOURCES += mtls-libtls.c
+endif
 endif

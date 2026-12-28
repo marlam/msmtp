@@ -864,39 +864,39 @@ void sigchld_action(int signum, siginfo_t* si, void* ucontext)
 int parse_command_line(int argc, char* argv[],
         int* print_version, int* print_help,
         int* inetd,
-        const char** hostname,
         const char** interface, int* port,
+        int* log_to_syslog, const char** log_file,
+        const char** hostname,
+        const char** command,
+        char** user, char** password,
         const char** tls_cert_file, const char** tls_key_file,
         const char** tls_priorities,
-        int* tls_starttls,
-        int* log_to_syslog, const char** log_file,
-        const char** command,
-        char** user, char** password)
+        int* tls_starttls)
 {
     enum {
         msmtpd_option_version,
         msmtpd_option_help,
         msmtpd_option_inetd,
-        msmtpd_option_hostname,
-        msmtpd_option_port,
         msmtpd_option_interface,
+        msmtpd_option_port,
         msmtpd_option_log,
+        msmtpd_option_hostname,
         msmtpd_option_command,
         msmtpd_option_auth,
         msmtpd_option_tls_cert_file,
         msmtpd_option_tls_key_file,
         msmtpd_option_tls_priorities,
-        msmtpd_option_tls_starttls,
+        msmtpd_option_tls_starttls
     };
 
     struct option options[] = {
         { "version", no_argument, 0, msmtpd_option_version },
         { "help", no_argument, 0, msmtpd_option_help },
         { "inetd", no_argument, 0, msmtpd_option_inetd },
-        { "hostname", required_argument, 0, msmtpd_option_hostname },
-        { "port", required_argument, 0, msmtpd_option_port },
         { "interface", required_argument, 0, msmtpd_option_interface },
+        { "port", required_argument, 0, msmtpd_option_port },
         { "log", required_argument, 0, msmtpd_option_log },
+        { "hostname", required_argument, 0, msmtpd_option_hostname },
         { "command", required_argument, 0, msmtpd_option_command },
         { "auth", required_argument, 0, msmtpd_option_auth },
         { "tls-cert-file", required_argument, 0, msmtpd_option_tls_cert_file },
@@ -926,14 +926,11 @@ int parse_command_line(int argc, char* argv[],
         case msmtpd_option_inetd:
             *inetd = 1;
             break;
-        case msmtpd_option_hostname:
-            *hostname = optarg;
+        case msmtpd_option_interface:
+            *interface = optarg;
             break;
         case msmtpd_option_port:
             *port = atoi(optarg);
-            break;
-        case msmtpd_option_interface:
-            *interface = optarg;
             break;
         case msmtpd_option_log:
             if (strcmp(optarg, "none") == 0) {
@@ -946,6 +943,9 @@ int parse_command_line(int argc, char* argv[],
                 *log_to_syslog = 0;
                 *log_file = optarg;
             }
+            break;
+        case msmtpd_option_hostname:
+            *hostname = optarg;
             break;
         case msmtpd_option_command:
             *command = optarg;
@@ -1017,31 +1017,31 @@ int main(int argc, char* argv[])
     int print_version = 0;
     int print_help = 0;
     int inetd = 0;
-    const char* hostname = DEFAULT_HOSTNAME;
     const char* interface = DEFAULT_INTERFACE;
     int port = DEFAULT_PORT;
+    int log_to_syslog = 0;
+    const char* log_file = NULL;
+    const char* hostname = DEFAULT_HOSTNAME;
+    const char* command = DEFAULT_COMMAND;
+    char* user = NULL;
+    char* password = NULL;
     const char* tls_cert_file = NULL;
     const char* tls_key_file = NULL;
     const char* tls_priorities = NULL;
     int tls_starttls = 0;
-    int log_to_syslog = 0;
-    const char* log_file = NULL;
-    const char* command = DEFAULT_COMMAND;
-    char* user = NULL;
-    char* password = NULL;
 
     /* Command line */
     if (parse_command_line(argc, argv,
                 &print_version, &print_help,
                 &inetd,
-                &hostname,
                 &interface, &port,
+                &log_to_syslog, &log_file,
+                &hostname,
+                &command,
+                &user, &password,
                 &tls_cert_file, &tls_key_file,
                 &tls_priorities,
-                &tls_starttls,
-                &log_to_syslog, &log_file,
-                &command,
-                &user, &password) != 0) {
+                &tls_starttls) != 0) {
         return exit_not_running;
     }
     if (print_version) {
@@ -1058,11 +1058,11 @@ int main(int argc, char* argv[])
         printf("  --version       print version\n");
         printf("  --help          print help\n");
         printf("  --inetd         start single SMTP session on stdin/stdout\n");
-        printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --interface=ip  listen on ip instead of %s\n", DEFAULT_INTERFACE);
         printf("  --port=number   listen on port number instead of %d\n", DEFAULT_PORT);
         printf("  --log=none|syslog|FILE  do not log anything (default)\n");
         printf("                  or log to syslog or log to the given file\n");
+        printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --command=cmd   pipe mails to cmd instead of %s\n", DEFAULT_COMMAND);
         printf("  --auth=user[,passwordeval] require authentication with this user name;\n");
         printf("                  the password will be retrieved from the given\n");

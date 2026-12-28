@@ -517,9 +517,9 @@ int msmtpd_session(smtp_session_t* session,
                 advertise_auth_plain = 1;
             }
         }
-        if (smtp_write_line(session, "250%c%s",
-                    (advertise_starttls || advertise_auth_plain) ? '-' : ' ',
-                    session->hostname) != 0)
+        if (smtp_write_line(session, "250-%s", session->hostname) != 0)
+            return 1;
+        if (smtp_write_line(session, "250%cPIPELINING", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
             return 1;
         if (advertise_starttls) {
             if (smtp_write_line(session, "250%cSTARTTLS", advertise_auth_plain ? '-' : ' ') != 0)

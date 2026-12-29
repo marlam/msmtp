@@ -94,6 +94,8 @@ void log_open(int log_to_syslog, const char* log_file_name, log_t* log)
         if (!log->file) {
             log_file_open_failure = 1;
             log_to_syslog = 1;
+        } else {
+            setlinebuf(log->file);
         }
     }
     if (log_to_syslog) {

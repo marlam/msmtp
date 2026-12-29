@@ -174,8 +174,11 @@ ExecStart=%h/.local/bin/msmtpd --inetd --log=syslog \\
 .br
 
 .br
-The mail client software must then be configured accordingly. Optionally
-add TLS with \fI--tls-starttls\fP.
+The mail client software must then be configured accordingly.
+.br
+Optionally add TLS support. For example, when using mkcert
+to create your own CA and a certificate for localhost, use the following options for msmtpd:
+\fI--tls-cert=%h/.local/share/mkcert/localhost+2.pem --tls-key=%h/.local/share/mkcert/localhost+2-key.pem --tls-starttls\fP
 .br
 This setup also works with multiple mail accounts. Msmtp will pick the correct
 one based on the envelope-from address given to it via \fI-f %F\fP. You do not

@@ -1644,8 +1644,11 @@ ExecStart=%h/.local/bin/msmtpd --inetd --log=syslog \
         --auth=msmtpd-user,'gpg -q -d ~/.msmtpd-password.gpg'
 @end example
 
-The mail client software must then be configured accordingly. Optionally
-add TLS with @samp{--tls-starttls}.
+The mail client software must then be configured accordingly.
+
+Optionally add TLS support. For example, when using @url{https://github.com/filosottile/mkcert,mkcert}
+to create your own CA and a certificate for localhost, use the following options for msmtpd:
+@samp{--tls-cert=%h/.local/share/mkcert/localhost+2.pem --tls-key=%h/.local/share/mkcert/localhost+2-key.pem --tls-starttls}
 
 This setup also works with multiple mail accounts. Msmtp will pick the correct
 one based on the envelope-from address given to it via @samp{-f %F}. You do not

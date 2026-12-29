@@ -7,7 +7,6 @@ src/conf.c
 src/msmtp.c
 src/mtls.c
 src/mtls-gnutls.c
-src/mtls-openssl.c
 src/mtls-libtls.c
 src/net.c
 src/password.c

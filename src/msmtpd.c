@@ -128,15 +128,22 @@ log_msg(log_t* log,
             long long pid = getpid();
             time_t t = time(NULL);
             struct tm* tm = localtime(&t);
-            char time_str[128];
-            strftime(time_str, sizeof(time_str), "%F %T", tm);
-            fprintf(log->file, "%s msmtpd[%lld] %s: ", time_str, pid,
-                    msg_level >= log_error ? "error" : "info");
+            char msgbuf[1024];
+            int len = strftime(msgbuf, sizeof(msgbuf), "%F %T", tm);
+            len += snprintf(msgbuf + len, sizeof(msgbuf) - len, " msmtpd[%lld] %s: ",
+                    pid, msg_level >= log_error ? "error" : "info");
             va_list args;
             va_start(args, msg_format);
-            vfprintf(log->file, msg_format, args);
+            len += vsnprintf(msgbuf + len, sizeof(msgbuf) - len, msg_format, args);
             va_end(args);
-            fputc('\n', log->file);
+            if (len < (int)sizeof(msgbuf) - 2) {
+                msgbuf[len] = '\n';
+                msgbuf[len + 1] = '\0';
+            } else {
+                msgbuf[sizeof(msgbuf) - 2] = '\n';
+                msgbuf[sizeof(msgbuf) - 1] = '\0';
+            }
+            fputs(msgbuf, log->file);
         } else {
             int priority = (msg_level >= log_error ? LOG_ERR : LOG_INFO);
             va_list args;

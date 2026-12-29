@@ -238,7 +238,7 @@ void smtp_session_close(smtp_session_t* session)
     log_close(&session->log);
 }
 
-int smtp_gets(smtp_session_t* session, size_t *len)
+int smtp_gets(smtp_session_t* session, size_t* len)
 {
     char* errstr = NULL;
     int e = 0;
@@ -271,8 +271,14 @@ int smtp_read_line(smtp_session_t* session)
     if (smtp_gets(session, &l) != 0) {
         return 1;
     }
-    if (l < 1 || session->buffer[l - 1] != '\n') {
-        log_msg(&session->log, log_error, "client sent invalid command (too short or too long)");
+    if (l < 1) {
+        log_msg(&session->log, log_error, "client did not send a command");
+        return 1;
+    } else if (session->buffer[l - 1] != '\n') {
+        if (l == sizeof(session->buffer) - 1)
+            log_msg(&session->log, log_error, "client sent invalid command (too long)");
+        else
+            log_msg(&session->log, log_error, "client sent incomplete command");
         return 1;
     }
     session->buffer[l - 1] = '\0';
@@ -371,22 +377,26 @@ int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen)
     return 0;
 }
 
-/* Pipe a mail */
-int smtp_pipe(smtp_session_t* session, FILE* pipe)
+/* Pipe a mail into a file */
+int smtp_pipe(smtp_session_t* session, FILE* f)
 {
     int line_starts;
     int line_continues;
+    int error;
     size_t len;
     char *p;
 
     line_continues = 0;
+    error = 0;
     for (;;) {
         line_starts = !line_continues;
         if (smtp_gets(session, &len) != 0) {
             return 1;
         }
-        if (len == 0)
-            break;
+        if (len == 0) {
+            log_msg(&session->log, log_error, "smtp_pipe() cannot read mail: premature EOF");
+            return 1;
+        }
         if (session->buffer[len - 1] == '\n') {
             /* first case: we have a line end */
             session->buffer[--len] = '\0';
@@ -419,13 +429,55 @@ int smtp_pipe(smtp_session_t* session, FILE* pipe)
                 len--;
             }
         }
-        if (fwrite(p, sizeof(char), len, pipe) != len)
-            return 1;
-        if (!line_continues && fputc('\n', pipe) == EOF)
-            return 1;
+        if (fwrite(p, sizeof(char), len, f) != len) {
+            error = 1;
+            break;
+        }
+        if (!line_continues && fputc('\n', f) == EOF) {
+            error = 1;
+            break;
+        }
     }
-    if (fflush(pipe) != 0 || ferror(pipe))
+    if (!error) {
+        if (fflush(f) != 0 || ferror(f))
+            error = 1;
+    }
+    if (error) {
+        log_msg(&session->log, log_error, "smtp_pipe() cannot write mail: output error");
         return 1;
+    }
+    return error;
+}
+
+/* Copy data from one FILE to another */
+int copy_data(smtp_session_t* session, FILE* dst, FILE* src, off_t count)
+{
+    char buf[8192];
+    while (count > 0) {
+        int fread_errno = 0;
+        size_t chunk = (count > (off_t)sizeof(buf)) ? sizeof(buf) : (size_t)count;
+        size_t n = fread(buf, 1, chunk, src);
+        if (n < chunk) {
+            /* we know this is not eof, so it is an error; preserve errno
+             * for later error reporting so that we can first write what we have */
+            fread_errno = errno;
+        }
+        if (n > 0) {
+            if (fwrite(buf, 1, n, dst) != n) {
+                log_msg(&session->log, log_error, "copy_data(): output error: %s", strerror(errno));
+                return 1;
+            }
+            count -= n;
+        }
+        if (n < chunk) {
+            log_msg(&session->log, log_error, "copy_data(): input error: %s", strerror(fread_errno));
+            return 1;
+        }
+    }
+    if (fflush(dst) != 0 || ferror(dst)) {
+        log_msg(&session->log, log_error, "copy_data(): output error: %s", strerror(errno));
+        return 1;
+    }
     return 0;
 }
 
@@ -455,7 +507,10 @@ int msmtpd_session(smtp_session_t* session,
     size_t cmd_index;
     int envfrom_was_handled;
     int recipient_was_seen;
+    FILE* tmpf;
     FILE* pipe;
+    off_t mailsize;
+    int copy_error;
     int pipe_status;
     size_t i;
 
@@ -771,24 +826,24 @@ int msmtpd_session(smtp_session_t* session,
         }
         cmd[cmd_index++] = '\0';
 
-        log_msg(&session->log, log_info, "pipe command is %s", cmd);
-        pipe = popen(cmd, "w");
-        free(cmd);
-        if (!pipe) {
-            smtp_write_line(session, "554 Cannot start pipe command");
-            log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
+        /* buffer the whole mail into a temporary file before invoking the command */
+        tmpf = tmpfile();
+        if (!tmpf) {
+            smtp_write_line(session, "554 Cannot receive mail");
+            log_msg(&session->log, log_error, "cannot create temporary file, session aborted");
+            free(cmd);
             return 1;
         }
         /* first add a Received: header */
         char rfc2822_timestamp[32];
         print_time_rfc2822(time(NULL), rfc2822_timestamp);
-        fprintf(pipe, "Received: from %s (", ehlo_name);
+        fprintf(tmpf, "Received: from %s (", ehlo_name);
         if (session->info.remote_name[0])
-            fprintf(pipe, "%s ", session->info.remote_name);
-        fprintf(pipe, "[%s])\r\n", session->info.remote_ip);
+            fprintf(tmpf, "%s ", session->info.remote_name);
+        fprintf(tmpf, "[%s])\r\n", session->info.remote_ip);
         if (session->tls_description)
-            fprintf(pipe, "\t(using %s)\r\n", session->tls_description);
-        fprintf(pipe, "\tby %s (msmtpd) with %s;\r\n\t%s\r\n",
+            fprintf(tmpf, "\t(using %s)\r\n", session->tls_description);
+        fprintf(tmpf, "\tby %s (msmtpd) with %s;\r\n\t%s\r\n",
                 session->hostname,
                 (!ehlo_not_helo ? "SMTP"
                  : (session->tls_description && user) ? "ESMTPSA"
@@ -796,13 +851,46 @@ int msmtpd_session(smtp_session_t* session,
                  : (user) ? "ESMTPA"
                  : "ESMTP"),
                 rfc2822_timestamp);
-        /* then pipe the mail */
-        smtp_write_line(session, "354 Send data");
-        if (smtp_pipe(session, pipe) != 0) {
-            smtp_write_line(session, "554 Cannot pipe mail to command");
-            log_msg(&session->log, log_error, "cannot pipe mail to command, session aborted");
+        /* then append the mail */
+        if (smtp_write_line(session, "354 Send data") != 0) {
+            fclose(tmpf);
+            free(cmd);
             return 1;
         }
+        if (smtp_pipe(session, tmpf) != 0) {
+            smtp_write_line(session, "554 Cannot receive mail");
+            log_msg(&session->log, log_error, "cannot write mail to temporary file, session aborted");
+            fclose(tmpf);
+            free(cmd);
+            return 1;
+        }
+        mailsize = ftello(tmpf);
+        if (mailsize < 0 || fseeko(tmpf, 0, SEEK_SET) != 0) {
+            smtp_write_line(session, "554 Cannot receive mail");
+            log_msg(&session->log, log_error, "cannot rewind temporary file, session aborted");
+            fclose(tmpf);
+            free(cmd);
+            return 1;
+        }
+
+        /* send the mail in the temporary file to the command */
+        log_msg(&session->log, log_info, "pipe command is %s", cmd);
+        pipe = popen(cmd, "w");
+        free(cmd);
+        if (!pipe) {
+            smtp_write_line(session, "554 Cannot start pipe command");
+            log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
+            fclose(tmpf);
+            return 1;
+        }
+        copy_error = 0;
+        if (copy_data(session, pipe, tmpf, mailsize) != 0) {
+            /* should never happen, and if it does we cannot do much:
+             * the pipe command might deliver an incomplete mail */
+            log_msg(&session->log, log_error, "mail piping incomplete; pipe command executed anyway");
+            copy_error = 1;
+        }
+        fclose(tmpf);
         pipe_status = pclose(pipe);
         if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
             smtp_write_line(session, "554 Pipe command failed to execute");
@@ -832,6 +920,11 @@ int msmtpd_session(smtp_session_t* session,
             }
             smtp_write_line(session, "%d Pipe command reported error %d", return_code, WEXITSTATUS(pipe_status));
             log_msg(&session->log, log_error, "pipe command reported error %d, session aborted", WEXITSTATUS(pipe_status));
+            return 1;
+        }
+        if (copy_error) {
+            smtp_write_line(session, "554 Pipe command did not receive complete mail");
+            log_msg(&session->log, log_error, "pipe command did not receive complete mail, session aborted");
             return 1;
         }
 

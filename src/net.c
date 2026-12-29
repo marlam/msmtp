@@ -479,7 +479,7 @@ int net_connect(int fd, const struct sockaddr *serv_addr, socklen_t addrlen,
 /*
  * net_set_io_timeout()
  *
- * Sets a timeout for inout/output operations on the given socket.
+ * see net.h
  */
 
 void net_set_io_timeout(int socket, int seconds)

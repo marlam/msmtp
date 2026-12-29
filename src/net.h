@@ -4,7 +4,7 @@
  * This file is part of msmtp, an SMTP client, and of mpop, a POP3 client.
  *
  * Copyright (C) 2000, 2003, 2004, 2005, 2006, 2007, 2008, 2014, 2018, 2019,
- * 2020, 2021, 2022, 2023
+ * 2020, 2021, 2022, 2023, 2024, 2025, 2026
  * Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -88,6 +88,13 @@ int net_open_socket(
         int timeout,
         int *fd, char **canonical_name, char **address,
         char **errstr);
+
+/*
+ * net_set_io_timeout()
+ *
+ * Sets a timeout for inout/output operations on the given socket.
+ */
+void net_set_io_timeout(int socket, int seconds);
 
 /*
  * net_gets()

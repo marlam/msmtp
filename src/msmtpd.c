@@ -960,34 +960,38 @@ int parse_command_line(int argc, char* argv[],
         case msmtpd_option_auth:
             {
                 char* comma = strchr(optarg, ',');
+                char* tmp_user = NULL;
+                char* tmp_password = NULL;
                 if (!comma) {
-                    char* tmp_user = xstrdup(optarg);
-                    char* tmp_password = password_get(*hostname, tmp_user, password_service_smtp, 0, 0);
+                    tmp_user = xstrdup(optarg);
+                    tmp_password = password_get(*hostname, tmp_user, password_service_smtp, 0, 0);
                     if (!tmp_password) {
                         fprintf(stderr, "%s: cannot get password for (%s, smtp, %s)\n",
                                 argv[0], *hostname, tmp_user);
                         free(tmp_user);
                         return 1;
                     }
-                    free(*user);
-                    *user = tmp_user;
-                    free(*password);
-                    *password = tmp_password;
                 } else {
-                    char* tmp_user = xstrndup(optarg, comma - optarg);
-                    char* tmp_password = NULL;
                     char* errstr = NULL;
+                    tmp_user = xstrndup(optarg, comma - optarg);
+                    tmp_password = NULL;
                     if (eval(comma + 1, &tmp_password, &errstr) != 0) {
                         fprintf(stderr, "%s: cannot get password: %s\n", argv[0], errstr);
                         free(tmp_user);
                         free(errstr);
                         return 1;
                     }
-                    free(*user);
-                    *user = tmp_user;
-                    free(*password);
-                    *password = tmp_password;
                 }
+                if (strlen(tmp_user) < 1 || strlen(tmp_password) < 1) {
+                    fprintf(stderr, "%s: empty user and/or password\n", argv[0]);
+                    free(tmp_user);
+                    free(tmp_password);
+                    return 1;
+                }
+                free(*user);
+                *user = tmp_user;
+                free(*password);
+                *password = tmp_password;
             }
             break;
         case msmtpd_option_tls_cert_file:

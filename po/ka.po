@@ -7,15 +7,15 @@ msgid ""
 msgstr ""
 "Project-Id-Version: msmtp 1.8.29\n"
 "Report-Msgid-Bugs-To: marlam@marlam.de\n"
-"POT-Creation-Date: 2025-05-05 09:18+0200\n"
+"POT-Creation-Date: 2026-12-29 02:26-0800\n"
 "PO-Revision-Date: 2026-04-30 07:02+0200\n"
 "Last-Translator: Temuri Doghonadze <temuri.doghonadze@gmail.com>\n"
 "Language-Team: Georgian <(nothing)>\n"
 "Language: ka\n"
-"X-Bugs: Report translation errors to the Language-Team address.\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"X-Bugs: Report translation errors to the Language-Team address.\n"
 "X-Generator: Poedit 3.9\n"
 
 #: src/aliases.c:121
@@ -43,7 +43,7 @@ msgstr ""
 msgid "input error"
 msgstr "შეყვანის შეცდომა"
 
-#: src/aliases.c:283
+#: src/aliases.c:282
 #, c-format
 msgid "Too many redirects when expanding alias %s."
 msgstr ""
@@ -75,7 +75,9 @@ msgstr ""
 
 #: src/conf.c:863
 #, c-format
-msgid "tls requires either tls_trust_file (highly recommended) or tls_fingerprint or a disabled tls_certcheck"
+msgid ""
+"tls requires either tls_trust_file (highly recommended) or tls_fingerprint "
+"or a disabled tls_certcheck"
 msgstr ""
 
 #: src/conf.c:869
@@ -83,7 +85,8 @@ msgstr ""
 msgid "tls_crl_file requires tls_trust_file"
 msgstr ""
 
-#: src/conf.c:897 src/conf.c:904 src/conf.c:921 src/mtls-gnutls.c:329
+#: src/conf.c:897 src/conf.c:904 src/conf.c:921
+#: src/mtls-gnutls.c:316
 #, c-format
 msgid "%s: %s"
 msgstr "%s: %s"
@@ -103,6 +106,9 @@ msgstr ""
 msgid "line longer than %d characters"
 msgstr ""
 
+#. We should go back to the default, which is to call
+#. * get_default_port(), but we cannot since the account is not
+#. * complete yet. So demand an argument here.
 #: src/conf.c:1229 src/conf.c:1342 src/conf.c:1361 src/conf.c:1388
 #: src/conf.c:1417 src/conf.c:1730 src/conf.c:1765
 #, c-format
@@ -146,7 +152,9 @@ msgstr ""
 
 #: src/conf.c:2233
 #, c-format
-msgid "contains secrets and therefore must have no more than user read/write permissions"
+msgid ""
+"contains secrets and therefore must have no more than user read/write "
+"permissions"
 msgstr ""
 
 #. TRANSLATORS: msmtp shares a lot of code and translatable strings with
@@ -251,10 +259,11 @@ msgstr ""
 
 #: src/msmtp.c:582
 #, c-format
-msgid "This server might advertise more or other capabilities when TLS is active.\n"
+msgid ""
+"This server might advertise more or other capabilities when TLS is active.\n"
 msgstr ""
 
-#: src/msmtp.c:1266 src/msmtp.c:3450
+#: src/msmtp.c:1266 src/msmtp.c:3449
 #, c-format
 msgid "cannot write mail headers to temporary file: output error"
 msgstr ""
@@ -283,6 +292,7 @@ msgstr ""
 msgid "no SRV records for %s or %s"
 msgstr ""
 
+#. comment header
 #: src/msmtp.c:1744
 #, c-format
 msgid "copy this to your configuration file %s"
@@ -304,6 +314,9 @@ msgstr ""
 msgid "this system lacks libresolv"
 msgstr ""
 
+#. a return value of 0 is only an error with a non-empty time_fmt,
+#. * but we know it is non-empty since we cannot configure an empty
+#. * logfile_time_format in msmtp (it would be set to NULL).
 #: src/msmtp.c:2020
 #, c-format
 msgid "invalid logfile_time_format"
@@ -328,127 +341,133 @@ msgstr ""
 msgid "output error"
 msgstr "გამოტანის შეცდომა"
 
-#: src/msmtp.c:2073
+#: src/msmtp.c:2074
 #, c-format
 msgid "cannot log to %s: %s"
 msgstr ""
 
-#: src/msmtp.c:2077
+#: src/msmtp.c:2078
 #, c-format
 msgid "log info was: %s"
 msgstr ""
 
-#: src/msmtp.c:2186
+#: src/msmtp.c:2187
 #, c-format
 msgid "%s version %s\n"
 msgstr "%s ვერსია %s\n"
 
-#: src/msmtp.c:2187
+#: src/msmtp.c:2188
 #, c-format
 msgid "Platform: %s\n"
 msgstr ""
 
-#: src/msmtp.c:2189
+#. TLS/SSL support
+#: src/msmtp.c:2190
 #, c-format
 msgid "TLS/SSL library: %s\n"
 msgstr "TLS/SSL ბიბლიოთეკა: %s\n"
 
-#: src/msmtp.c:2197 src/msmtp.c:2257
+#: src/msmtp.c:2196 src/msmtp.c:2256
 #, c-format
 msgid "none"
 msgstr "არცერთი"
 
-#: src/msmtp.c:2201
+#. Authentication support
+#: src/msmtp.c:2200
 #, c-format
 msgid ""
 "Authentication library: %s\n"
 "Supported authentication methods:\n"
 msgstr ""
 
-#: src/msmtp.c:2204
+#: src/msmtp.c:2203
 msgid "GNU SASL; oauthbearer and xoauth2: built-in"
 msgstr ""
 
-#: src/msmtp.c:2206
+#: src/msmtp.c:2205
 msgid "built-in"
 msgstr "ჩაშენებული"
 
-#: src/msmtp.c:2237
+#. Internationalized Domain Names support
+#: src/msmtp.c:2236
 #, c-format
 msgid "IDN support: "
 msgstr "IDN-ის მხარდაჭერა: "
 
-#: src/msmtp.c:2241 src/msmtp.c:2249
+#: src/msmtp.c:2240 src/msmtp.c:2248
 #, c-format
 msgid "enabled"
 msgstr "ჩართულია"
 
-#: src/msmtp.c:2243 src/msmtp.c:2252
+#: src/msmtp.c:2242 src/msmtp.c:2251
 #, c-format
 msgid "disabled"
 msgstr "გამორთულია"
 
-#: src/msmtp.c:2247
+#. Native language support
+#: src/msmtp.c:2246
 #, c-format
 msgid "NLS: "
 msgstr "NLS: "
 
-#: src/msmtp.c:2250
+#: src/msmtp.c:2249
 #, c-format
 msgid ", LOCALEDIR is %s"
 msgstr ", LOCALEDIR უდრის %s"
 
-#: src/msmtp.c:2255
+#: src/msmtp.c:2254
 #, c-format
 msgid "Keyring support: "
 msgstr "ბრელოკის მხარდაჭერა: "
 
-#: src/msmtp.c:2260
+#: src/msmtp.c:2259
 #, c-format
 msgid "Gnome "
 msgstr "Gnome "
 
-#: src/msmtp.c:2263
+#: src/msmtp.c:2262
 #, c-format
 msgid "MacOS "
 msgstr "MacOS "
 
-#: src/msmtp.c:2269
+#: src/msmtp.c:2268
 #, c-format
 msgid "System configuration file name: %s\n"
 msgstr ""
 
-#: src/msmtp.c:2273
+#: src/msmtp.c:2272
 #, c-format
 msgid "User configuration file name: %s\n"
 msgstr ""
 
-#: src/msmtp.c:2276
+#: src/msmtp.c:2275
 #, c-format
 msgid ""
 "Copyright (C) %d Martin Lambers and others.\n"
-"This is free software.  You may redistribute copies of it under the terms of\n"
+"This is free software.  You may redistribute copies of it under the terms "
+"of\n"
 "the GNU General Public License <http://www.gnu.org/licenses/gpl.html>.\n"
 "There is NO WARRANTY, to the extent permitted by law.\n"
 msgstr ""
 
-#: src/msmtp.c:2293
+#: src/msmtp.c:2292
 #, c-format
 msgid ""
 "Usage:\n"
 "\n"
 msgstr ""
 
-#: src/msmtp.c:2294
+#: src/msmtp.c:2293
 #, c-format
 msgid ""
 "Sendmail mode (default):\n"
 "  %s [option...] [--] recipient...\n"
 "  %s [option...] -t [--] [recipient...]\n"
-"  Read a mail from standard input and transmit it to an SMTP or LMTP server.\n"
+"  Read a mail from standard input and transmit it to an SMTP or LMTP "
+"server.\n"
 msgstr ""
 
-#: src/msmtp.c:2299
+#: src/msmtp.c:2298
 #, c-format
 msgid ""
 "Configuration mode:\n"
@@ -456,7 +475,7 @@ msgid ""
 "  Generate and print configuration for address.\n"
 msgstr ""
 
-#: src/msmtp.c:2302
+#: src/msmtp.c:2301
 #, c-format
 msgid ""
 "Server information mode:\n"
@@ -464,7 +483,7 @@ msgid ""
 "  Print information about a server.\n"
 msgstr ""
 
-#: src/msmtp.c:2305
+#: src/msmtp.c:2304
 #, c-format
 msgid ""
 "Remote Message Queue Starting mode:\n"
@@ -473,286 +492,308 @@ msgid ""
 "\n"
 msgstr ""
 
-#: src/msmtp.c:2309
+#: src/msmtp.c:2308
 #, c-format
 msgid "General options:\n"
 msgstr "ზოგადი პარამეტრები:\n"
 
-#: src/msmtp.c:2310
+#: src/msmtp.c:2309
 #, c-format
 msgid "  --version                    print version\n"
 msgstr ""
 
-#: src/msmtp.c:2311
+#: src/msmtp.c:2310
 #, c-format
 msgid "  --help                       print help\n"
 msgstr ""
 
-#: src/msmtp.c:2312
+#: src/msmtp.c:2311
 #, c-format
 msgid "  -P, --pretend                print configuration info and exit\n"
 msgstr ""
 
-#: src/msmtp.c:2313
+#: src/msmtp.c:2312
 #, c-format
 msgid "  -d, --debug                  print debugging information\n"
 msgstr ""
 
-#: src/msmtp.c:2314
+#: src/msmtp.c:2313
 #, c-format
 msgid "Changing the mode of operation:\n"
 msgstr ""
 
-#: src/msmtp.c:2315
+#: src/msmtp.c:2314
 #, c-format
-msgid "  --configure=mailaddress      generate and print configuration for address\n"
+msgid ""
+"  --configure=mailaddress      generate and print configuration for address\n"
 msgstr ""
 
-#: src/msmtp.c:2316
+#: src/msmtp.c:2315
 #, c-format
 msgid "  -S, --serverinfo             print information about the server\n"
 msgstr ""
 
-#: src/msmtp.c:2317
+#: src/msmtp.c:2316
 #, c-format
-msgid "  --rmqs=host|@domain|#queue   send a Remote Message Queue Starting request\n"
+msgid ""
+"  --rmqs=host|@domain|#queue   send a Remote Message Queue Starting request\n"
 msgstr ""
 
-#: src/msmtp.c:2318
+#: src/msmtp.c:2317
 #, c-format
 msgid "Configuration options:\n"
 msgstr "კონფიგურაციის პარამეტრები:\n"
 
-#: src/msmtp.c:2319
+#: src/msmtp.c:2318
 #, c-format
 msgid "  -C, --file=filename          set configuration file\n"
 msgstr ""
 
-#: src/msmtp.c:2320
+#: src/msmtp.c:2319
 #, c-format
 msgid ""
 "  -a, --account=id             use the given account instead of the account\n"
-"                               named \"default\"; its settings may be changed\n"
+"                               named \"default\"; its settings may be "
+"changed\n"
 "                               with command-line options\n"
 msgstr ""
 
-#: src/msmtp.c:2323
+#: src/msmtp.c:2322
 #, c-format
 msgid ""
-"  --host=hostname              set the server, use only command-line settings;\n"
+"  --host=hostname              set the server, use only command-line "
+"settings;\n"
 "                               do not use any configuration file data\n"
 msgstr ""
 
-#: src/msmtp.c:2325
+#: src/msmtp.c:2324
 #, c-format
 msgid "  --port=number                set port number\n"
 msgstr ""
 
-#: src/msmtp.c:2326
+#: src/msmtp.c:2325
 #, c-format
-msgid "  --source-ip=[IP]             set/unset source ip address to bind the socket to\n"
+msgid ""
+"  --source-ip=[IP]             set/unset source ip address to bind the "
+"socket to\n"
 msgstr ""
 
-#: src/msmtp.c:2327
+#: src/msmtp.c:2326
 #, c-format
 msgid "  --proxy-host=[IP|hostname]   set/unset proxy\n"
 msgstr ""
 
-#: src/msmtp.c:2328
+#: src/msmtp.c:2327
 #, c-format
 msgid "  --proxy-port=[number]        set/unset proxy port\n"
 msgstr ""
 
-#: src/msmtp.c:2329
+#: src/msmtp.c:2328
 #, c-format
 msgid "  --socket=[socketname]        set/unset local socket to connect to\n"
 msgstr ""
 
-#: src/msmtp.c:2330
+#: src/msmtp.c:2329
 #, c-format
 msgid "  --timeout=(off|seconds)      set/unset network timeout in seconds\n"
 msgstr ""
 
-#: src/msmtp.c:2331
+#: src/msmtp.c:2330
 #, c-format
 msgid "  --protocol=(smtp|lmtp)       use the given sub protocol\n"
 msgstr ""
 
-#: src/msmtp.c:2332
+#: src/msmtp.c:2331
 #, c-format
-msgid "  --domain=string              set the argument of EHLO or LHLO command\n"
+msgid ""
+"  --domain=string              set the argument of EHLO or LHLO command\n"
 msgstr ""
 
-#: src/msmtp.c:2333
+#: src/msmtp.c:2332
 #, c-format
 msgid ""
 "  --auth[=(on|off|method)]     enable/disable authentication and optionally\n"
 "                               choose the method\n"
 msgstr ""
 
-#: src/msmtp.c:2335
+#: src/msmtp.c:2334
 #, c-format
 msgid "  --user=[username]            set/unset user name for authentication\n"
 msgstr ""
 
-#: src/msmtp.c:2336
+#: src/msmtp.c:2335
 #, c-format
 msgid "  --passwordeval=[eval]        evaluate password for authentication\n"
 msgstr ""
 
-#: src/msmtp.c:2337
+#: src/msmtp.c:2336
 #, c-format
 msgid "  --tls[=(on|off)]             enable/disable TLS encryption\n"
 msgstr ""
 
-#: src/msmtp.c:2338
+#: src/msmtp.c:2337
 #, c-format
 msgid "  --tls-starttls[=(on|off)]    enable/disable STARTTLS for TLS\n"
 msgstr ""
 
-#: src/msmtp.c:2339
+#: src/msmtp.c:2338
 #, c-format
 msgid "  --tls-trust-file=[file]      set/unset trust file for TLS\n"
 msgstr ""
 
-#: src/msmtp.c:2340
+#: src/msmtp.c:2339
 #, c-format
 msgid "  --tls-crl-file=[file]        set/unset revocation file for TLS\n"
 msgstr ""
 
+#: src/msmtp.c:2340
+#, c-format
+msgid ""
+"  --tls-fingerprint=[f]        set/unset trusted certificate fingerprint for "
+"TLS\n"
+msgstr ""
+
 #: src/msmtp.c:2341
 #, c-format
-msgid "  --tls-fingerprint=[f]        set/unset trusted certificate fingerprint for TLS\n"
+msgid ""
+"  --tls-certcheck[=(on|off)]   enable/disable server certificate checks for "
+"TLS\n"
 msgstr ""
 
 #: src/msmtp.c:2342
 #, c-format
-msgid "  --tls-certcheck[=(on|off)]   enable/disable server certificate checks for TLS\n"
+msgid "  --tls-key-file=[file]        set/unset private key file for TLS\n"
 msgstr ""
 
 #: src/msmtp.c:2343
 #, c-format
-msgid "  --tls-key-file=[file]        set/unset private key file for TLS\n"
+msgid "  --tls-cert-file=[file]       set/unset private cert file for TLS\n"
 msgstr ""
 
 #: src/msmtp.c:2344
 #, c-format
-msgid "  --tls-cert-file=[file]       set/unset private cert file for TLS\n"
+msgid "  --tls-priorities=[prios]     set/unset TLS priorities.\n"
 msgstr ""
 
 #: src/msmtp.c:2345
 #, c-format
-msgid "  --tls-priorities=[prios]     set/unset TLS priorities.\n"
+msgid ""
+"  --tls-host-override=[host]   set/unset override for TLS host "
+"verification.\n"
 msgstr ""
 
 #: src/msmtp.c:2346
 #, c-format
-msgid "  --tls-host-override=[host]   set/unset override for TLS host verification.\n"
+msgid "  --tls-min-dh-prime-bits=[b]  set/unset minimum bit size of DH prime\n"
 msgstr ""
 
 #: src/msmtp.c:2347
 #, c-format
-msgid "  --tls-min-dh-prime-bits=[b]  set/unset minimum bit size of DH prime\n"
+msgid "Options specific to sendmail mode:\n"
 msgstr ""
 
 #: src/msmtp.c:2348
 #, c-format
-msgid "Options specific to sendmail mode:\n"
+msgid ""
+"  --auto-from[=(on|off)]       enable/disable automatic envelope-from "
+"addresses\n"
 msgstr ""
 
 #: src/msmtp.c:2349
 #, c-format
-msgid "  --auto-from[=(on|off)]       enable/disable automatic envelope-from addresses\n"
-msgstr ""
-
-#: src/msmtp.c:2350
-#, c-format
 msgid "  -f, --from=address           set envelope from address\n"
 msgstr ""
 
-#: src/msmtp.c:2351
+#: src/msmtp.c:2350
 #, c-format
 msgid ""
 "  --maildomain=[domain]        set the domain for automatic envelope from\n"
 "                               addresses\n"
 msgstr ""
 
-#: src/msmtp.c:2353
+#: src/msmtp.c:2352
 #, c-format
 msgid "  -N, --dsn-notify=(off|cond)  set/unset DSN conditions\n"
 msgstr ""
 
-#: src/msmtp.c:2354
+#: src/msmtp.c:2353
 #, c-format
 msgid "  -R, --dsn-return=(off|ret)   set/unset DSN amount\n"
 msgstr ""
 
-#: src/msmtp.c:2355
+#: src/msmtp.c:2354
 #, c-format
 msgid "  -X, --logfile=[file]         set/unset log file\n"
 msgstr ""
 
+#: src/msmtp.c:2355
+#, c-format
+msgid ""
+"  --logfile-time-format=[fmt]  set/unset log file time format for "
+"strftime()\n"
+msgstr ""
+
 #: src/msmtp.c:2356
 #, c-format
-msgid "  --logfile-time-format=[fmt]  set/unset log file time format for strftime()\n"
+msgid ""
+"  --syslog[=(on|off|facility)] enable/disable/configure syslog logging\n"
 msgstr ""
 
 #: src/msmtp.c:2357
 #, c-format
-msgid "  --syslog[=(on|off|facility)] enable/disable/configure syslog logging\n"
+msgid ""
+"  -t, --read-recipients        read additional recipients from the mail\n"
 msgstr ""
 
 #: src/msmtp.c:2358
 #, c-format
-msgid "  -t, --read-recipients        read additional recipients from the mail\n"
+msgid ""
+"  --read-envelope-from         read envelope from address from the mail\n"
 msgstr ""
 
 #: src/msmtp.c:2359
 #, c-format
-msgid "  --read-envelope-from         read envelope from address from the mail\n"
+msgid "  --aliases=[file]             set/unset aliases file\n"
 msgstr ""
 
 #: src/msmtp.c:2360
 #, c-format
-msgid "  --aliases=[file]             set/unset aliases file\n"
+msgid "  --set-from-header[=(auto|on|off)] set From header handling\n"
 msgstr ""
 
 #: src/msmtp.c:2361
 #, c-format
-msgid "  --set-from-header[=(auto|on|off)] set From header handling\n"
+msgid "  --set-date-header[=(auto|off)] set Date header handling\n"
 msgstr ""
 
 #: src/msmtp.c:2362
 #, c-format
-msgid "  --set-date-header[=(auto|off)] set Date header handling\n"
+msgid "  --set-msgid-header[=(auto|off)] set Message-ID header handling\n"
 msgstr ""
 
 #: src/msmtp.c:2363
 #, c-format
-msgid "  --set-msgid-header[=(auto|off)] set Message-ID header handling\n"
+msgid ""
+"  --set-to-header[=(on|off|undisclosed_recipients)] set To header handling\n"
 msgstr ""
 
 #: src/msmtp.c:2364
 #, c-format
-msgid "  --set-to-header[=(on|off|undisclosed_recipients)] set To header handling\n"
+msgid ""
+"  --remove-bcc-headers[=(on|off)] enable/disable removal of Bcc headers\n"
 msgstr ""
 
 #: src/msmtp.c:2365
 #, c-format
-msgid "  --remove-bcc-headers[=(on|off)] enable/disable removal of Bcc headers\n"
+msgid "  --                           end of options\n"
 msgstr ""
 
 #: src/msmtp.c:2366
 #, c-format
-msgid "  --                           end of options\n"
-msgstr ""
-
-#: src/msmtp.c:2367
-#, c-format
 msgid "Accepted but ignored: -A, -B, -bm, -G, -h, -i, -L, -m, -n, -O, -o\n"
 msgstr ""
 
-#: src/msmtp.c:2368
+#: src/msmtp.c:2367
 #, c-format
 msgid ""
 "\n"
@@ -761,237 +802,242 @@ msgstr ""
 "\n"
 "შეცდომების შესახებ მიწერეთ: <%s>.\n"
 
-#: src/msmtp.c:2612 src/msmtp.c:2626
+#: src/msmtp.c:2611 src/msmtp.c:2625
 msgid "cannot use both --serverinfo and --rmqs"
 msgstr ""
 
-#: src/msmtp.c:2646 src/msmtp.c:2658
+#: src/msmtp.c:2645 src/msmtp.c:2657
 msgid "cannot use both --host and --account"
 msgstr ""
 
-#: src/msmtp.c:2674 src/msmtp.c:2692 src/msmtp.c:2711 src/msmtp.c:2766
-#: src/msmtp.c:2798 src/msmtp.c:2816 src/msmtp.c:2879 src/msmtp.c:2924
-#: src/msmtp.c:2946 src/msmtp.c:2992 src/msmtp.c:3017 src/msmtp.c:3036
-#: src/msmtp.c:3089 src/msmtp.c:3134 src/msmtp.c:3161 src/msmtp.c:3179
-#: src/msmtp.c:3197 src/msmtp.c:3219 src/msmtp.c:3238 src/msmtp.c:3257
-#: src/msmtp.c:3275 src/msmtp.c:3353 src/msmtp.c:3372
+#: src/msmtp.c:2673 src/msmtp.c:2691 src/msmtp.c:2710
+#: src/msmtp.c:2765 src/msmtp.c:2797 src/msmtp.c:2815
+#: src/msmtp.c:2878 src/msmtp.c:2923 src/msmtp.c:2945
+#: src/msmtp.c:2991 src/msmtp.c:3016 src/msmtp.c:3035
+#: src/msmtp.c:3088 src/msmtp.c:3133 src/msmtp.c:3160
+#: src/msmtp.c:3178 src/msmtp.c:3196 src/msmtp.c:3218
+#: src/msmtp.c:3237 src/msmtp.c:3256 src/msmtp.c:3274
+#: src/msmtp.c:3352 src/msmtp.c:3371
 #, c-format
 msgid "invalid argument %s for %s"
 msgstr "%s არასწორი არგუმენტია %s-თვის"
 
-#: src/msmtp.c:2721 src/msmtp.c:3315
+#: src/msmtp.c:2720 src/msmtp.c:3314
 msgid "cannot use both --from and --read-envelope-from"
 msgstr ""
 
-#: src/msmtp.c:3330
+#: src/msmtp.c:3329
 #, c-format
 msgid "unsupported operation mode b%s"
 msgstr ""
 
-#: src/msmtp.c:3427 src/msmtp.c:3915 src/msmtp.c:4222
+#: src/msmtp.c:3426 src/msmtp.c:3911 src/msmtp.c:4227
 #, c-format
 msgid "cannot create temporary file: %s"
 msgstr "დროებითი ფაილის შექმნის შეცდომა (%s)"
 
-#: src/msmtp.c:3457 src/msmtp.c:3941 src/msmtp.c:4277
+#: src/msmtp.c:3456 src/msmtp.c:3946 src/msmtp.c:4282
 #, c-format
 msgid "cannot rewind temporary file: %s"
 msgstr ""
 
-#: src/msmtp.c:3523
+#: src/msmtp.c:3522
 #, c-format
 msgid "ignoring system configuration file %s: %s\n"
 msgstr ""
 
-#: src/msmtp.c:3538
+#: src/msmtp.c:3537
 #, c-format
 msgid "loaded system configuration file %s\n"
 msgstr ""
 
-#: src/msmtp.c:3577
+#: src/msmtp.c:3576
 #, c-format
 msgid "ignoring user configuration file %s: %s\n"
 msgstr ""
 
-#: src/msmtp.c:3592
+#: src/msmtp.c:3591
 #, c-format
 msgid "loaded user configuration file %s\n"
 msgstr ""
 
-#: src/msmtp.c:3649
+#: src/msmtp.c:3648
 #, c-format
 msgid "using account %s from %s\n"
 msgstr ""
 
-#: src/msmtp.c:3653 src/msmtp.c:3656 src/msmtp.c:3658 src/msmtp.c:3661
-#: src/msmtp.c:3695 src/msmtp.c:3696 src/msmtp.c:3698 src/msmtp.c:3700
-#: src/msmtp.c:3704 src/msmtp.c:3706 src/msmtp.c:3725 src/msmtp.c:3727
-#: src/msmtp.c:3729 src/msmtp.c:3739 src/msmtp.c:3742 src/msmtp.c:3744
-#: src/msmtp.c:3749 src/msmtp.c:3752 src/msmtp.c:3754 src/msmtp.c:3772
-#: src/msmtp.c:3774 src/msmtp.c:3776 src/msmtp.c:3779 src/msmtp.c:3781
-#: src/msmtp.c:3783
+#: src/msmtp.c:3652 src/msmtp.c:3655 src/msmtp.c:3657
+#: src/msmtp.c:3660 src/msmtp.c:3694 src/msmtp.c:3695
+#: src/msmtp.c:3697 src/msmtp.c:3699 src/msmtp.c:3703
+#: src/msmtp.c:3705 src/msmtp.c:3724 src/msmtp.c:3726
+#: src/msmtp.c:3728 src/msmtp.c:3738 src/msmtp.c:3741
+#: src/msmtp.c:3743 src/msmtp.c:3748 src/msmtp.c:3751
+#: src/msmtp.c:3753 src/msmtp.c:3771 src/msmtp.c:3773
+#: src/msmtp.c:3775 src/msmtp.c:3778 src/msmtp.c:3780
+#: src/msmtp.c:3782
 msgid "(not set)"
 msgstr ""
 
-#: src/msmtp.c:3665
+#: src/msmtp.c:3664
 #, c-format
 msgid "off\n"
 msgstr "გამორთ\n"
 
-#: src/msmtp.c:3671
+#: src/msmtp.c:3670
 #, c-format
 msgid "%d seconds\n"
 msgstr "%d წამი\n"
 
-#: src/msmtp.c:3675
+#: src/msmtp.c:3674
 #, c-format
 msgid "1 second\n"
 msgstr "1 წამი\n"
 
-#: src/msmtp.c:3684
+#: src/msmtp.c:3683
 #, c-format
 msgid "none\n"
 msgstr "არცერთი\n"
 
-#: src/msmtp.c:3688
+#: src/msmtp.c:3687
 #, c-format
 msgid "choose\n"
 msgstr "არჩევა\n"
 
-#: src/msmtp.c:3701 src/msmtp.c:3702 src/msmtp.c:3731 src/msmtp.c:3747
-#: src/msmtp.c:3756 src/msmtp.c:3759 src/msmtp.c:3768 src/msmtp.c:3770
+#: src/msmtp.c:3700 src/msmtp.c:3701 src/msmtp.c:3730
+#: src/msmtp.c:3746 src/msmtp.c:3755 src/msmtp.c:3758
+#: src/msmtp.c:3767 src/msmtp.c:3769
 msgid "on"
 msgstr "ჩართ"
 
-#: src/msmtp.c:3701 src/msmtp.c:3702 src/msmtp.c:3731 src/msmtp.c:3747
-#: src/msmtp.c:3756 src/msmtp.c:3759 src/msmtp.c:3762 src/msmtp.c:3765
-#: src/msmtp.c:3768 src/msmtp.c:3770
+#: src/msmtp.c:3700 src/msmtp.c:3701 src/msmtp.c:3730
+#: src/msmtp.c:3746 src/msmtp.c:3755 src/msmtp.c:3758
+#: src/msmtp.c:3761 src/msmtp.c:3764 src/msmtp.c:3767
+#: src/msmtp.c:3769
 msgid "off"
 msgstr "გამორთვა"
 
-#: src/msmtp.c:3752
+#: src/msmtp.c:3751
 msgid "(read from mail)"
 msgstr ""
 
-#: src/msmtp.c:3758 src/msmtp.c:3761 src/msmtp.c:3764
+#: src/msmtp.c:3757 src/msmtp.c:3760 src/msmtp.c:3763
 msgid "auto"
 msgstr "ავტომატური"
 
-#: src/msmtp.c:3786
+#: src/msmtp.c:3785
 #, c-format
 msgid "reading recipients from the command line and the mail\n"
 msgstr ""
 
-#: src/msmtp.c:3791
+#: src/msmtp.c:3790
 #, c-format
 msgid "reading recipients from the command line\n"
 msgstr ""
 
-#: src/msmtp.c:3906
+#: src/msmtp.c:3902
 msgid "too many arguments"
 msgstr "მეტისმეტად ბევრი არგუმენტი"
 
-#: src/msmtp.c:3935
+#: src/msmtp.c:3933
 #, c-format
 msgid "envelope from address extracted from mail: %s\n"
 msgstr ""
 
-#: src/msmtp.c:3950
+#: src/msmtp.c:3939
+msgid "no envelope from address found"
+msgstr ""
+
+#: src/msmtp.c:3955
 msgid "no recipients found"
 msgstr ""
 
-#: src/msmtp.c:3980
+#: src/msmtp.c:3985
 #, c-format
 msgid "account chosen by envelope from address %s: %s\n"
 msgstr ""
 
-#: src/msmtp.c:3994
+#: src/msmtp.c:3999
 #, c-format
 msgid "falling back to default account\n"
 msgstr ""
 
-#: src/msmtp.c:4017
+#: src/msmtp.c:4022
 #, c-format
 msgid "using environment variables EMAIL and SMTPSERVER\n"
 msgstr ""
 
-#: src/msmtp.c:4025
+#: src/msmtp.c:4030
 #, c-format
 msgid "account %s not found in %s and %s"
 msgstr ""
 
-#: src/msmtp.c:4031 src/msmtp.c:4036
+#: src/msmtp.c:4036 src/msmtp.c:4041
 #, c-format
 msgid "account %s not found in %s"
 msgstr ""
 
-#: src/msmtp.c:4041
+#: src/msmtp.c:4046
 #, c-format
 msgid "account %s not found: no configuration file available"
 msgstr ""
 
-#: src/msmtp.c:4063
+#: src/msmtp.c:4068
 #, c-format
 msgid "using account specified on command line\n"
 msgstr ""
 
-#: src/msmtp.c:4128
+#: src/msmtp.c:4142
 #, c-format
 msgid "account %s from %s: %s"
 msgstr ""
 
-#: src/msmtp.c:4169
+#: src/msmtp.c:4183
 msgid "this platform does not support syslog logging"
 msgstr ""
 
-#: src/msmtp.c:4178
+#: src/msmtp.c:4192
 #, c-format
 msgid "support for authentication method %s is not compiled in"
 msgstr ""
 
-#: src/msmtp.c:4186
+#: src/msmtp.c:4200
 #, c-format
 msgid "cannot initialize networking: %s"
 msgstr ""
 
-#: src/msmtp.c:4197
-#, c-format
-msgid "cannot initialize TLS library: %s"
-msgstr ""
-
-#: src/msmtp.c:4204
+#: src/msmtp.c:4209
 msgid "support for TLS is not compiled in"
 msgstr ""
 
-#: src/msmtp.c:4306
+#: src/msmtp.c:4311
 #, c-format
 msgid "LMTP server message: %s"
 msgstr "LMTP სერვერის შეტყობინება: %s"
 
-#: src/msmtp.c:4317
+#: src/msmtp.c:4322
 #, c-format
 msgid "could not send mail to all recipients (account %s from %s)"
 msgstr ""
 
-#: src/msmtp.c:4323
+#: src/msmtp.c:4328
 msgid "could not send mail to all recipients"
 msgstr ""
 
-#: src/msmtp.c:4338 src/msmtp.c:4393 src/msmtp.c:4414
+#: src/msmtp.c:4343 src/msmtp.c:4398 src/msmtp.c:4419
 #, c-format
 msgid "server message: %s"
 msgstr "სერვერის შეტყობინება: %s"
 
-#: src/msmtp.c:4344
+#: src/msmtp.c:4349
 #, c-format
 msgid "could not send mail (account %s from %s)"
 msgstr ""
 
-#: src/msmtp.c:4349
+#: src/msmtp.c:4354
 msgid "could not send mail"
 msgstr "ფოსტის გაგზავნა შეუძლებელია"
 
-#: src/msmtp.c:4359
+#: src/msmtp.c:4364
 #, c-format
 msgid "delivery to one or more recipients failed"
 msgstr ""
@@ -1036,291 +1082,169 @@ msgstr "ვადის გასვლის დრო"
 msgid "Fingerprints"
 msgstr "თითის ანაბეჭდები"
 
-#: src/mtls-gnutls.c:121 src/mtls-openssl.c:285 src/mtls-libtls.c:105
+#: src/mtls-gnutls.c:108 src/mtls-libtls.c:91
 msgid "cannot get TLS certificate info"
 msgstr ""
 
-#: src/mtls-gnutls.c:126 src/mtls-gnutls.c:242 src/mtls-openssl.c:288
+#: src/mtls-gnutls.c:113 src/mtls-gnutls.c:229
 #, c-format
 msgid "%s: no certificate was found"
 msgstr "%s: სერტიფიკატები აღმოჩენილი არაა"
 
-#: src/mtls-gnutls.c:131 src/mtls-gnutls.c:248
+#: src/mtls-gnutls.c:118 src/mtls-gnutls.c:235
 #, c-format
 msgid "%s: cannot initialize certificate structure"
 msgstr "%s: სერტიფიკატის სტრუქტურის ინიციალიზაცია შეუძლებელია"
 
-#: src/mtls-gnutls.c:137
+#: src/mtls-gnutls.c:124
 #, c-format
 msgid "%s: error parsing certificate"
 msgstr "%s: სერტიფიკატის დამუშავების შეცდომა"
 
-#: src/mtls-gnutls.c:146 src/mtls-gnutls.c:264 src/mtls-openssl.c:308
-#: src/mtls-openssl.c:470 src/mtls-libtls.c:113 src/mtls-libtls.c:179
+#: src/mtls-gnutls.c:133 src/mtls-gnutls.c:251 src/mtls-libtls.c:99
+#: src/mtls-libtls.c:165
 #, c-format
 msgid "%s: error getting SHA256 fingerprint"
 msgstr ""
 
-#: src/mtls-gnutls.c:153 src/mtls-gnutls.c:282 src/mtls-openssl.c:314
-#: src/mtls-openssl.c:488
+#: src/mtls-gnutls.c:140 src/mtls-gnutls.c:269
 #, c-format
 msgid "%s: error getting SHA1 fingerprint"
 msgstr ""
 
-#: src/mtls-gnutls.c:159 src/mtls-openssl.c:322 src/mtls-libtls.c:126
+#: src/mtls-gnutls.c:146 src/mtls-libtls.c:112
 #, c-format
 msgid "%s: cannot get activation time"
 msgstr "%s: აქტივაციის დროის მიღება შეუძლებელია"
 
-#: src/mtls-gnutls.c:165 src/mtls-openssl.c:332 src/mtls-libtls.c:133
+#: src/mtls-gnutls.c:152 src/mtls-libtls.c:119
 #, c-format
 msgid "%s: cannot get expiration time"
 msgstr "%s: ვადის ამოწურვის დროის მიღება შეუძლებელია"
 
-#: src/mtls-gnutls.c:225 src/mtls-openssl.c:446 src/mtls-libtls.c:166
+#: src/mtls-gnutls.c:212 src/mtls-libtls.c:152
 msgid "TLS certificate verification failed"
 msgstr "TLS სერტიფიკატის გადამოწმება ჩავარდა"
 
-#: src/mtls-gnutls.c:255
+#: src/mtls-gnutls.c:242
 #, c-format
 msgid "%s: error parsing certificate %u of %u"
 msgstr ""
 
-#: src/mtls-gnutls.c:271 src/mtls-gnutls.c:289 src/mtls-gnutls.c:307
-#: src/mtls-openssl.c:477 src/mtls-openssl.c:495 src/mtls-openssl.c:513
-#: src/mtls-libtls.c:191
+#: src/mtls-gnutls.c:258 src/mtls-gnutls.c:276 src/mtls-gnutls.c:294
+#: src/mtls-libtls.c:177
 #, c-format
 msgid "%s: the certificate fingerprint does not match"
 msgstr ""
 
-#: src/mtls-gnutls.c:300 src/mtls-openssl.c:506
+#: src/mtls-gnutls.c:287
 #, c-format
 msgid "%s: error getting MD5 fingerprint"
 msgstr ""
 
-#: src/mtls-gnutls.c:388 src/mtls-libtls.c:238 src/mtls-libtls.c:374
+#: src/mtls-gnutls.c:377 src/mtls-libtls.c:225 src/mtls-libtls.c:363
 #, c-format
 msgid "cannot initialize TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:401
+#: src/mtls-gnutls.c:390
 #, c-format
 msgid "error in priority string at position %d"
 msgstr ""
 
-#: src/mtls-gnutls.c:404 src/mtls-gnutls.c:411 src/mtls-openssl.c:657
-#: src/mtls-libtls.c:257 src/mtls-libtls.c:272 src/mtls-libtls.c:287
-#: src/mtls-libtls.c:297
+#: src/mtls-gnutls.c:393 src/mtls-gnutls.c:400 src/mtls-libtls.c:244
+#: src/mtls-libtls.c:259 src/mtls-libtls.c:274 src/mtls-libtls.c:284
 #, c-format
 msgid "cannot set priorities for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:424
+#: src/mtls-gnutls.c:413
 #, c-format
 msgid "cannot set default priority for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:439
+#: src/mtls-gnutls.c:428
 #, c-format
 msgid "cannot allocate certificate for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:452 src/mtls-libtls.c:312
+#: src/mtls-gnutls.c:441 src/mtls-libtls.c:299
 #, c-format
-msgid "cannot set X509 key file %s and/or X509 cert file %s for TLS session: %s"
+msgid ""
+"cannot set X509 key file %s and/or X509 cert file %s for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:474 src/mtls-openssl.c:720
+#: src/mtls-gnutls.c:463
 #, c-format
 msgid "cannot set X509 system trust for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:489 src/mtls-libtls.c:342
+#: src/mtls-gnutls.c:478 src/mtls-libtls.c:329
 #, c-format
 msgid "cannot set X509 trust file %s for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:504 src/mtls-libtls.c:355
+#: src/mtls-gnutls.c:493 src/mtls-libtls.c:342
 #, c-format
 msgid "cannot set X509 CRL file %s for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:533
+#: src/mtls-gnutls.c:522
 #, c-format
 msgid "cannot set credentials for TLS session: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:568 src/mtls-libtls.c:410
+#: src/mtls-gnutls.c:601 src/mtls-libtls.c:456
 #, c-format
 msgid "TLS handshake failed: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:648 src/mtls-gnutls.c:695 src/mtls-openssl.c:866
-#: src/mtls-openssl.c:933 src/mtls-openssl.c:975 src/net.c:97 src/net.c:208
-#: src/net.c:255 src/net.c:767 src/net.c:894
+#: src/mtls-gnutls.c:681 src/mtls-gnutls.c:728 src/net.c:97
+#: src/net.c:208 src/net.c:255 src/net.c:767 src/net.c:894
 #, c-format
 msgid "operation aborted"
 msgstr "ოპერაცია გაუქმდა"
 
-#: src/mtls-gnutls.c:652 src/mtls-libtls.c:497
+#: src/mtls-gnutls.c:685 src/mtls-libtls.c:543
 #, c-format
 msgid "cannot read from TLS connection: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:699 src/mtls-gnutls.c:710 src/mtls-libtls.c:529
+#: src/mtls-gnutls.c:732 src/mtls-gnutls.c:743 src/mtls-libtls.c:575
 #, c-format
 msgid "cannot write to TLS connection: %s"
 msgstr ""
 
-#: src/mtls-gnutls.c:711 src/mtls-openssl.c:809 src/mtls-openssl.c:833
-#: src/net.c:178 src/net.c:648
+#: src/mtls-gnutls.c:744 src/net.c:178 src/net.c:648
 msgid "unknown error"
 msgstr "უცნობი შეცდომა"
 
-#: src/mtls-openssl.c:92
-#, c-format
-msgid "no environment variables RANDFILE or HOME, or filename of rand file too long"
-msgstr ""
-
-#: src/mtls-openssl.c:98
-#, c-format
-msgid "%s: input error"
-msgstr "%s: შეყვანის შეცდომა"
-
-#: src/mtls-openssl.c:120
-#, c-format
-msgid "random file + time + pseudo randomness is not enough, giving up"
-msgstr ""
-
-#: src/mtls-openssl.c:293 src/mtls-openssl.c:579
-#, c-format
-msgid "%s: cannot get certificate subject"
-msgstr ""
-
-#: src/mtls-openssl.c:299
-#, c-format
-msgid "%s: cannot get certificate issuer"
-msgstr ""
-
-#: src/mtls-openssl.c:450
-msgid "TLS certificate check failed"
-msgstr ""
-
-#: src/mtls-openssl.c:456
-#, c-format
-msgid "%s: no certificate was sent"
-msgstr "%s: სერტიფიკატი არ გაგზავნილა"
-
-#: src/mtls-openssl.c:559
-#, c-format
-msgid "%s: certificate subject alternative name contains NUL"
-msgstr ""
-
-#: src/mtls-openssl.c:591
-#, c-format
-msgid "%s: cannot get certificate common name"
-msgstr ""
-
-#: src/mtls-openssl.c:600
-#, c-format
-msgid "%s: certificate common name contains NUL"
-msgstr ""
-
-#: src/mtls-openssl.c:617
-#, c-format
-msgid "%s: the certificate owner does not match hostname %s"
-msgstr ""
-
-#: src/mtls-openssl.c:649 src/mtls-libtls.c:231
-#, c-format
-msgid "cannot set minimum number of DH prime bits for TLS: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:650 src/mtls-openssl.c:658 src/mtls-openssl.c:666
-msgid "feature not yet implemented for OpenSSL"
-msgstr ""
-
-#: src/mtls-openssl.c:665
-#, c-format
-msgid "cannot load CRL file: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:672
-#, c-format
-msgid "cannot set TLS method"
-msgstr ""
-
-#: src/mtls-openssl.c:680
-#, c-format
-msgid "cannot create TLS context: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:693
-#, c-format
-msgid "cannot load key file %s: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:702
-#, c-format
-msgid "cannot load certificate file %s: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:732
-#, c-format
-msgid "cannot load trust file %s: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:759 src/mtls-libtls.c:365
-#, c-format
-msgid "cannot create a TLS structure: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:801
-msgid "a protocol violating EOF occurred"
-msgstr ""
-
-#: src/mtls-openssl.c:819
-msgid "the connection was closed unexpectedly"
-msgstr ""
-
-#: src/mtls-openssl.c:828 src/net.c:198 src/net.c:213 src/net.c:245
-#: src/net.c:260
-msgid "the operation timed out"
-msgstr ""
-
-#: src/mtls-openssl.c:853 src/mtls-libtls.c:402
-#, c-format
-msgid "cannot set the file descriptor for TLS: %s"
-msgstr ""
-
-#: src/mtls-openssl.c:872
-msgid "TLS handshake failed"
-msgstr ""
-
-#: src/mtls-openssl.c:938
-msgid "cannot read from TLS connection"
-msgstr ""
-
-#: src/mtls-openssl.c:981
-msgid "cannot write to TLS connection"
-msgstr ""
-
-#: src/mtls-libtls.c:59
-#, c-format
-msgid "cannot initialize libtls"
-msgstr ""
-
-#: src/mtls-libtls.c:223
+#: src/mtls-libtls.c:210
 #, c-format
 msgid "cannot use deprecated fingerprints, please update to SHA256"
 msgstr ""
 
-#: src/mtls-libtls.c:232
+#: src/mtls-libtls.c:218
+#, c-format
+msgid "cannot set minimum number of DH prime bits for TLS: %s"
+msgstr ""
+
+#: src/mtls-libtls.c:219
 msgid "feature not yet implemented for libtls"
 msgstr ""
 
-#: src/mtls-libtls.c:288
+#: src/mtls-libtls.c:275
 msgid "could not parse protocols"
+msgstr ""
+
+#: src/mtls-libtls.c:354
+#, c-format
+msgid "cannot create a TLS structure: %s"
+msgstr ""
+
+#: src/mtls-libtls.c:438 src/mtls-libtls.c:447
+#, c-format
+msgid "cannot set the file descriptor for TLS: %s"
 msgstr ""
 
 #: src/net.c:94
@@ -1436,14 +1360,19 @@ msgstr ""
 msgid "network read error: %s"
 msgstr ""
 
+#: src/net.c:198 src/net.c:213 src/net.c:245 src/net.c:260
+msgid "the operation timed out"
+msgstr ""
+
 #: src/net.c:244 src/net.c:249 src/net.c:259 src/net.c:264
 #, c-format
 msgid "network write error: %s"
 msgstr ""
 
-#: src/net.c:528 src/net.c:558 src/net.c:593 src/net.c:624 src/net.c:627
-#: src/net.c:630 src/net.c:633 src/net.c:636 src/net.c:639 src/net.c:642
-#: src/net.c:645 src/net.c:648
+#. this hostname cannot be sent in a SOCKS5 message
+#: src/net.c:528 src/net.c:558 src/net.c:593 src/net.c:624
+#: src/net.c:627 src/net.c:630 src/net.c:633 src/net.c:636
+#: src/net.c:639 src/net.c:642 src/net.c:645 src/net.c:648
 #, c-format
 msgid "proxy failure: %s"
 msgstr ""
@@ -1511,7 +1440,7 @@ msgstr ""
 msgid "cannot connect to %s, port %d: %s"
 msgstr ""
 
-#: src/password.c:214
+#: src/password.c:215
 #, c-format
 msgid "password for %s at %s: "
 msgstr ""
@@ -1528,12 +1457,15 @@ msgstr ""
 
 #: src/smtp.c:236
 #, c-format
-msgid "Rejecting server reply that is longer than %d lines. Increase SMTP_MAXLINES."
+msgid ""
+"Rejecting server reply that is longer than %d lines. Increase SMTP_MAXLINES."
 msgstr ""
 
 #: src/smtp.c:323
 #, c-format
-msgid "Cannot send command because it is longer than %d characters. Increase SMTP_MAXCMDLEN."
+msgid ""
+"Cannot send command because it is longer than %d characters. Increase "
+"SMTP_MAXCMDLEN."
 msgstr ""
 
 #: src/smtp.c:355
@@ -1546,15 +1478,16 @@ msgstr ""
 msgid "SMTP server does not accept EHLO or HELO commands"
 msgstr ""
 
-#: src/smtp.c:440 src/smtp.c:585 src/smtp.c:590 src/smtp.c:663 src/smtp.c:711
-#: src/smtp.c:801 src/smtp.c:892 src/smtp.c:1028 src/smtp.c:2180
+#: src/smtp.c:440 src/smtp.c:585 src/smtp.c:590 src/smtp.c:663
+#: src/smtp.c:711 src/smtp.c:801 src/smtp.c:892 src/smtp.c:1028
+#: src/smtp.c:2201
 #, c-format
 msgid "command %s failed"
 msgstr ""
 
-#: src/smtp.c:668 src/smtp.c:732 src/smtp.c:753 src/smtp.c:850 src/smtp.c:913
-#: src/smtp.c:987 src/smtp.c:1070 src/smtp.c:1456 src/smtp.c:1501
-#: src/smtp.c:1538
+#: src/smtp.c:668 src/smtp.c:732 src/smtp.c:753 src/smtp.c:850
+#: src/smtp.c:913 src/smtp.c:987 src/smtp.c:1070 src/smtp.c:1456
+#: src/smtp.c:1501 src/smtp.c:1538
 #, c-format
 msgid "authentication failed (method %s)"
 msgstr ""
@@ -1614,37 +1547,45 @@ msgstr ""
 msgid "authentication method %s not supported"
 msgstr ""
 
-#: src/smtp.c:1760
+#: src/smtp.c:1781
 #, c-format
 msgid "envelope from address %s not accepted by the server"
 msgstr ""
 
-#: src/smtp.c:1779
+#: src/smtp.c:1800
 #, c-format
 msgid "recipient address %s not accepted by the server"
 msgstr ""
 
-#: src/smtp.c:1798
+#: src/smtp.c:1819
 #, c-format
 msgid "the server does not accept mail data"
 msgstr ""
 
-#: src/smtp.c:2038
+#: src/smtp.c:2059
 #, c-format
 msgid "the server did not accept the mail"
 msgstr ""
 
-#: src/smtp.c:2102
+#: src/smtp.c:2123
 #, c-format
 msgid "the server refuses to send the mail to %s"
 msgstr ""
 
-#: src/smtp.c:2166
+#: src/smtp.c:2187
 #, c-format
 msgid "the server is unable to fulfill the request"
 msgstr ""
 
-#: src/smtp.c:2174
+#: src/smtp.c:2195
 #, c-format
 msgid "invalid argument for Remote Message Queue Starting"
 msgstr ""
+
+#, c-format
+#~ msgid "%s: input error"
+#~ msgstr "%s: შეყვანის შეცდომა"
+
+#, c-format
+#~ msgid "%s: no certificate was sent"
+#~ msgstr "%s: სერტიფიკატი არ გაგზავნილა"

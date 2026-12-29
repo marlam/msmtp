@@ -164,13 +164,27 @@ typedef struct {
     char remote_name[NI_MAXHOST];
 } connection_info_t;
 
+void sanitize_name(char* name /* must be long enough to hold the string "invalid" */)
+{
+    for (int i = 0; name[i]; i++) {
+        if (!((i == 0 && name[i] == '[') || (name[i + 1] == '\0' && name[i] == ']')
+                    || (name[i] >= 'a' && name[i] <= 'z')
+                    || (name[i] >= 'A' && name[i] <= 'Z')
+                    || (name[i] >= '0' && name[i] <= '9')
+                    || (name[i] == '.' || name[i] == ':' || name[i] == '-'))) {
+            strcpy(name, "invalid");
+            break;
+        }
+    }
+}
+
 void get_connection_info(int socket, connection_info_t* info)
 {
     struct sockaddr_storage ss;
     socklen_t ss_len;
     ss_len = sizeof(ss);
-    info->remote_ip[0] = '\0';
-    info->remote_name[0] = '\0';
+    strcpy(info->remote_ip, "invalid");
+    strcpy(info->remote_name, "invalid");
     if (getpeername(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
         if (ss.ss_family == AF_INET6) {
             inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->remote_ip, sizeof(info->remote_ip));
@@ -178,6 +192,7 @@ void get_connection_info(int socket, connection_info_t* info)
             inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->remote_ip, sizeof(info->remote_ip));
         }
         getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->remote_name, sizeof(info->remote_name), NULL, 0, NI_NAMEREQD);
+        sanitize_name(info->remote_name);
     }
 }
 
@@ -489,16 +504,7 @@ int msmtpd_session(smtp_session_t* session,
             strcpy(ehlo_name, "unknown");
         } else {
             strcpy(ehlo_name, session->buffer + 5);
-            for (i = 0; ehlo_name[i]; i++) {
-                if (!((i == 0 && ehlo_name[i] == '[') || (ehlo_name[i + 1] == '\0' && ehlo_name[i] == ']')
-                            || (ehlo_name[i] >= 'a' && ehlo_name[i] <= 'z')
-                            || (ehlo_name[i] >= 'A' && ehlo_name[i] <= 'Z')
-                            || (ehlo_name[i] >= '0' && ehlo_name[i] <= '9')
-                            || (ehlo_name[i] == '.' || ehlo_name[i] == ':' || ehlo_name[i] == '-'))) {
-                    strcpy(ehlo_name, "invalid");
-                    break;
-                }
-            }
+            sanitize_name(ehlo_name);
         }
         /* send EHLO/HELO response */
         int tls_active = 0;
@@ -1112,7 +1118,6 @@ int main(int argc, char* argv[])
     }
 
     /* Do it */
-    connection_info_t info;
     int ret = exit_ok;
     signal(SIGPIPE, SIG_IGN); /* Do not terminate when piping fails; we want to handle that error */
     if (inetd) {
@@ -1207,7 +1212,11 @@ int main(int argc, char* argv[])
                 continue;
             }
             net_set_io_timeout(conn_fd, SOCKET_TIMEOUT_SECONDS);
-            get_connection_info(conn_fd, &info);
+            char client_ip_str[INET6_ADDRSTRLEN];
+            if (ipv6)
+                inet_ntop(AF_INET6, &sa6.sin6_addr, client_ip_str, sizeof(client_ip_str));
+            else
+                inet_ntop(AF_INET, &sa4.sin_addr, client_ip_str, sizeof(client_ip_str));
             atomic_fetch_add_explicit(&active_sessions_count, 1, memory_order_relaxed);
             pid_t pid = fork();
             if (pid == 0) {
@@ -1227,7 +1236,7 @@ int main(int argc, char* argv[])
                 smtp_session_t session;
                 smtp_session_init(&session, log_to_syslog, log_file, hostname, conn_fd, conn_fd);
                 log_msg(&session.log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
-                        info.remote_ip, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
+                        client_ip_str, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
                         MAX_ACTIVE_SESSIONS, impose_auth_delay ? "yes" : "no");
                 int ret = msmtpd_session(&session,
                         tls_cert_file, tls_key_file, tls_priorities, tls_starttls,

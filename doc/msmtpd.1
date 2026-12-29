@@ -65,9 +65,9 @@ Require authentication with this user name. The password will be
 retrieved from the given \fIpasswordeval\fP command (this works 
 just like passwordeval in msmtp) or, if none is given,
 from the key ring or, if that fails, from a prompt.
-.IP "\-\-tls\-cert=\fIFILE\fP"
+.IP "\-\-tls\-cert\-file=\fIFILE\fP"
 TLS certificate in PEM format. Enables TLS.
-.IP "\-\-tls\-key=\fIFILE\fP"
+.IP "\-\-tls\-key\-file=\fIFILE\fP"
 TLS key in PEM format. Required for TLS.
 .IP "\-\-tls\-priorities=\fISTRING\fP"
 TLS priority string (optional).
@@ -178,7 +178,7 @@ The mail client software must then be configured accordingly.
 .br
 Optionally add TLS support. For example, when using mkcert
 to create your own CA and a certificate for localhost, use the following options for msmtpd:
-\fI--tls-cert=%h/.local/share/mkcert/localhost+2.pem --tls-key=%h/.local/share/mkcert/localhost+2-key.pem --tls-starttls\fP
+\fI--tls-cert-file=%h/.local/share/mkcert/localhost+2.pem --tls-key-file=%h/.local/share/mkcert/localhost+2-key.pem --tls-starttls\fP
 .br
 This setup also works with multiple mail accounts. Msmtp will pick the correct
 one based on the envelope-from address given to it via \fI-f %F\fP. You do not

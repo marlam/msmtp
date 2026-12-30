@@ -538,6 +538,7 @@ int msmtpd_session(smtp_session_t* session,
         const char* command, long long max_mailsize,
         const char* user, const char* password, int impose_auth_delay)
 {
+    int tls_active;
     char buf2[SMTP_BUFSIZE];
     int ehlo_not_helo;
     char ehlo_name[SMTP_BUFSIZE];
@@ -550,6 +551,7 @@ int msmtpd_session(smtp_session_t* session,
     int recipient_was_seen;
     size_t i;
 
+    tls_active = 0;
 #if HAVE_TLS
     if (tls_cert_file) {
         char* errstr = NULL;
@@ -566,6 +568,7 @@ int msmtpd_session(smtp_session_t* session,
                 free(errstr);
                 return 1;
             }
+            tls_active = 1;
             log_msg(&session->log, log_info, "TLS established: %s", session->tls_description);
         }
     }
@@ -598,10 +601,6 @@ int msmtpd_session(smtp_session_t* session,
             sanitize_name(ehlo_name);
         }
         /* send EHLO/HELO response */
-        int tls_active = 0;
-#if HAVE_TLS
-        tls_active = mtls_is_active(&session->mtls);
-#endif
         if (ehlo_not_helo) {
             int advertise_starttls = 0;
             int advertise_auth_plain = 0;
@@ -657,6 +656,7 @@ int msmtpd_session(smtp_session_t* session,
                 free(errstr);
                 return 1;
             }
+            tls_active = 1;
             log_msg(&session->log, log_info, "TLS established: %s", session->tls_description);
             if (smtp_read_line(session) != 0) {
                 log_msg(&session->log, log_error, "client did not send command after STARTTLS, session aborted");
@@ -687,8 +687,7 @@ int msmtpd_session(smtp_session_t* session,
         }
     }
 
-    /* Authentication. TODO: this is possible in STARTTLS mode even if the client
-     * did not start TLS and AUTH was not advertised in response to EHLO. */
+    /* Authentication. If TLS is available, the client must send STARTTLS before AUTH. */
     if (user) {
         if (strcasecmp(session->buffer, "QUIT") == 0) {
             log_msg(&session->log, log_info, "client ended session");
@@ -699,6 +698,11 @@ int msmtpd_session(smtp_session_t* session,
         if (strncasecmp(session->buffer, "AUTH PLAIN", 10) != 0) {
             smtp_write_line(session, "530 Authentication required");
             log_msg(&session->log, log_info, "client did not authenticate, session aborted");
+            return 1;
+        }
+        if (tls_cert_file && !tls_active) {
+            smtp_write_line(session, "530 Must issue STARTTLS first");
+            log_msg(&session->log, log_info, "client tried to authenticate without TLS, session aborted");
             return 1;
         }
         const char* b64 = NULL;

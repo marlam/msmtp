@@ -31,6 +31,7 @@ _Static_assert(ATOMIC_INT_LOCK_FREE == 2);
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <limits.h>
 #include <errno.h>
 #include <unistd.h>
 #include <signal.h>
@@ -62,11 +63,12 @@ extern int optind;
 static const char* DEFAULT_HOSTNAME = "localhost";
 static const char* DEFAULT_INTERFACE = "127.0.0.1";
 static const int DEFAULT_PORT = 25;
+static const char* DEFAULT_COMMAND = BINDIR "/msmtp -f %F --";
+static const long long DEFAULT_MAX_MAILSIZE = 8 * 1024 * 1024;
 static const int MAX_ACTIVE_SESSIONS = 16;
 static const int SOCKET_TIMEOUT_SECONDS = 60;
 static const int AUTH_DELAY_SECONDS = 1;
 static const int AUTH_DELAY_EXPIRATION_SECONDS = 60;
-static const char* DEFAULT_COMMAND = BINDIR "/msmtp -f %F --";
 #define SMTP_BUFSIZE 1024 /* must be at least 512 according to RFC2821 */
 static const size_t CMD_BLOCK_SIZE = 4096; /* initial buffer size for command */
 static const size_t CMD_MAX_BLOCKS = 16; /* limit memory allocation */
@@ -329,7 +331,7 @@ int smtp_write_line(smtp_session_t* session, const char *format, ...)
 }
 
 /* Read a mail address enclosed in < and > */
-int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen)
+int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen, const char** next_token_start)
 {
     char* p;
 
@@ -339,11 +341,12 @@ int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen)
     /* Copy content between '<' and '>' */
     if (inbuf[0] != '<')
         return 1;
-    strcpy(outbuf, inbuf + 1);
-    size_t len = strlen(outbuf);
-    if (len == 0 || outbuf[len - 1] != '>')
+    const char* closing_angle_bracket = strchr(inbuf + 1, '>');
+    if (!closing_angle_bracket)
         return 1;
-    outbuf[--len] = '\0';
+    size_t len = closing_angle_bracket - inbuf - 1;
+    memcpy(outbuf, inbuf + 1, len);
+    outbuf[len] = '\0';
     /* Check if characters are valid */
     for (p = outbuf; *p; p++) {
         if ((*p >= 'a' && *p <= 'z')
@@ -374,18 +377,47 @@ int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen)
     }
     /* Store length */
     *addrlen = len;
+    if (next_token_start) {
+        *next_token_start = closing_angle_bracket + 1;
+    } else if (closing_angle_bracket[1] != '\0') {
+        /* trailing garbage */
+        return 1;
+    }
+    return 0;
+}
+
+/* Read a SIZE= specifier */
+int get_declared_mailsize(const char* inbuf, long long* declared_mailsize)
+{
+    if (*inbuf != ' ')
+        return 1;
+    while (*inbuf == ' ')
+        inbuf++;
+    if (strncasecmp(inbuf, "SIZE=", 5) == 0 && (inbuf[5] >= '0' && inbuf[5] <= '9')) {
+        char* p = NULL;
+        errno = 0;
+        *declared_mailsize = strtoll(inbuf + 5, &p, 10);
+        if (errno == ERANGE || *p != '\0')
+            return 1;
+    } else {
+        return 1;
+    }
     return 0;
 }
 
 /* Pipe a mail into a file */
-int smtp_pipe(smtp_session_t* session, FILE* f)
+int smtp_pipe(smtp_session_t* session, FILE* f, long long max_mailsize)
 {
     int line_starts;
     int line_continues;
     int error;
     size_t len;
     char *p;
+    long long mailsize;
+    int mail_too_large;
 
+    mailsize = 0;
+    mail_too_large = 0;
     line_continues = 0;
     error = 0;
     for (;;) {
@@ -429,13 +461,20 @@ int smtp_pipe(smtp_session_t* session, FILE* f)
                 len--;
             }
         }
-        if (fwrite(p, sizeof(char), len, f) != len) {
-            error = 1;
-            break;
+        if (!mail_too_large) {
+            mailsize += len + (line_continues ? 0 : 2 /* CRLF */);
+            if (mailsize > max_mailsize)
+                mail_too_large = 1;
         }
-        if (!line_continues && fputc('\n', f) == EOF) {
-            error = 1;
-            break;
+        if (!mail_too_large) {
+            if (fwrite(p, sizeof(char), len, f) != len) {
+                error = 1;
+                break;
+            }
+            if (!line_continues && fputc('\n', f) == EOF) {
+                error = 1;
+                break;
+            }
         }
     }
     if (!error) {
@@ -444,7 +483,9 @@ int smtp_pipe(smtp_session_t* session, FILE* f)
     }
     if (error) {
         log_msg(&session->log, log_error, "smtp_pipe() cannot write mail: output error");
-        return 1;
+    } else if (mail_too_large) {
+        log_msg(&session->log, log_error, "mail is larger than %lld bytes", max_mailsize);
+        error = 2;
     }
     return error;
 }
@@ -494,7 +535,7 @@ int copy_data(smtp_session_t* session, FILE* dst, FILE* src, off_t count)
 int msmtpd_session(smtp_session_t* session,
         const char* tls_cert_file, const char* tls_key_file,
         const char* tls_priorities, int tls_starttls,
-        const char* command,
+        const char* command, long long max_mailsize,
         const char* user, const char* password, int impose_auth_delay)
 {
     char buf2[SMTP_BUFSIZE];
@@ -507,11 +548,6 @@ int msmtpd_session(smtp_session_t* session,
     size_t cmd_index;
     int envfrom_was_handled;
     int recipient_was_seen;
-    FILE* tmpf;
-    FILE* pipe;
-    off_t mailsize;
-    int copy_error;
-    int pipe_status;
     size_t i;
 
 #if HAVE_TLS
@@ -578,6 +614,8 @@ int msmtpd_session(smtp_session_t* session,
                 }
             }
             if (smtp_write_line(session, "250-%s", session->hostname) != 0)
+                return 1;
+            if (smtp_write_line(session, "250-SIZE %lld", max_mailsize) != 0)
                 return 1;
             if (smtp_write_line(session, "250%cPIPELINING", (advertise_starttls || advertise_auth_plain) ? '-' : ' ') != 0)
                 return 1;
@@ -738,10 +776,24 @@ int msmtpd_session(smtp_session_t* session,
                 return 1;
             return 0;
         }
-        if (get_addr(session->buffer + 10, buf2, 1, &addrlen) != 0) {
+        const char* next_token_start = NULL;
+        if (get_addr(session->buffer + 10, buf2, 1, &addrlen, &next_token_start) != 0) {
             log_msg(&session->log, log_error, "invalid address in MAIL FROM, session aborted");
             smtp_write_line(session, "501 Invalid address");
             return 1;
+        }
+        if (*next_token_start) {
+            long long declared_mailsize = 0;
+            if (get_declared_mailsize(next_token_start, &declared_mailsize) != 0) {
+                log_msg(&session->log, log_error, "invalid MAIL FROM parameter, session aborted");
+                smtp_write_line(session, "501 Invalid MAIL FROM parameter");
+                return 1;
+            }
+            if (declared_mailsize > max_mailsize) {
+                log_msg(&session->log, log_error, "declared mail size exceeds maximum mail size");
+                smtp_write_line(session, "552 Message exceeds maximum size");
+                return 1;
+            }
         }
 
         cmd_blocks = 1;
@@ -793,7 +845,7 @@ int msmtpd_session(smtp_session_t* session,
             if (strcasecmp(session->buffer, "DATA") == 0) {
                 break;
             } else {
-                if (get_addr(session->buffer + 8, buf2, 0, &addrlen) != 0) {
+                if (get_addr(session->buffer + 8, buf2, 0, &addrlen, NULL) != 0) {
                     smtp_write_line(session, "501 Invalid address");
                     log_msg(&session->log, log_error, "invalid address in RCPT TO, session aborted");
                     free(cmd);
@@ -827,7 +879,7 @@ int msmtpd_session(smtp_session_t* session,
         cmd[cmd_index++] = '\0';
 
         /* buffer the whole mail into a temporary file before invoking the command */
-        tmpf = tmpfile();
+        FILE* tmpf = tmpfile();
         if (!tmpf) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot create temporary file, session aborted");
@@ -857,80 +909,85 @@ int msmtpd_session(smtp_session_t* session,
             free(cmd);
             return 1;
         }
-        if (smtp_pipe(session, tmpf) != 0) {
+        int pipe_error = smtp_pipe(session, tmpf, max_mailsize);
+        if (pipe_error == 2) {
+            smtp_write_line(session, "552 Message exceeds maximum size");
+            log_msg(&session->log, log_error, "mail too large, will not be piped");
+            fclose(tmpf);
+            free(cmd);
+        } else if (pipe_error == 1) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot write mail to temporary file, session aborted");
             fclose(tmpf);
             free(cmd);
             return 1;
-        }
-        mailsize = ftello(tmpf);
-        if (mailsize < 0 || fseeko(tmpf, 0, SEEK_SET) != 0) {
-            smtp_write_line(session, "554 Cannot receive mail");
-            log_msg(&session->log, log_error, "cannot rewind temporary file, session aborted");
-            fclose(tmpf);
-            free(cmd);
-            return 1;
-        }
-
-        /* send the mail in the temporary file to the command */
-        log_msg(&session->log, log_info, "pipe command is %s", cmd);
-        pipe = popen(cmd, "w");
-        free(cmd);
-        if (!pipe) {
-            smtp_write_line(session, "554 Cannot start pipe command");
-            log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
-            fclose(tmpf);
-            return 1;
-        }
-        copy_error = 0;
-        if (copy_data(session, pipe, tmpf, mailsize) != 0) {
-            /* should never happen, and if it does we cannot do much:
-             * the pipe command might deliver an incomplete mail */
-            log_msg(&session->log, log_error, "mail piping incomplete; pipe command executed anyway");
-            copy_error = 1;
-        }
-        fclose(tmpf);
-        pipe_status = pclose(pipe);
-        if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
-            smtp_write_line(session, "554 Pipe command failed to execute");
-            log_msg(&session->log, log_error, "pipe command failed to execute, session aborted");
-            return 1;
-        } else if (WEXITSTATUS(pipe_status) != 0) {
-            int return_code = 554; /* permanent error */
-            switch (WEXITSTATUS(pipe_status)) {
-            case EX_NOHOST:
-            case EX_UNAVAILABLE:
-            case EX_OSERR:
-            case EX_TEMPFAIL:
-                return_code = 451; /* temporary error */
-                break;
-            case EX_USAGE:
-            case EX_DATAERR:
-            case EX_NOINPUT:
-            case EX_SOFTWARE:
-            case EX_OSFILE:
-            case EX_CANTCREAT:
-            case EX_IOERR:
-            case EX_PROTOCOL:
-            case EX_NOPERM:
-            case EX_CONFIG:
-            default:
-                break;
+        } else {
+            off_t mailsize = ftello(tmpf);
+            if (mailsize < 0 || fseeko(tmpf, 0, SEEK_SET) != 0) {
+                smtp_write_line(session, "554 Cannot receive mail");
+                log_msg(&session->log, log_error, "cannot rewind temporary file, session aborted");
+                fclose(tmpf);
+                free(cmd);
+                return 1;
             }
-            smtp_write_line(session, "%d Pipe command reported error %d", return_code, WEXITSTATUS(pipe_status));
-            log_msg(&session->log, log_error, "pipe command reported error %d, session aborted", WEXITSTATUS(pipe_status));
-            return 1;
+            /* send the mail in the temporary file to the command */
+            log_msg(&session->log, log_info, "pipe command is %s", cmd);
+            FILE* pipe = popen(cmd, "w");
+            free(cmd);
+            if (!pipe) {
+                smtp_write_line(session, "554 Cannot start pipe command");
+                log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
+                fclose(tmpf);
+                return 1;
+            }
+            int copy_error = 0;
+            if (copy_data(session, pipe, tmpf, mailsize) != 0) {
+                /* should never happen, and if it does we cannot do much:
+                 * the pipe command might deliver an incomplete mail */
+                log_msg(&session->log, log_error, "mail piping incomplete; pipe command executed anyway");
+                copy_error = 1;
+            }
+            fclose(tmpf);
+            int pipe_status = pclose(pipe);
+            if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
+                smtp_write_line(session, "554 Pipe command failed to execute");
+                log_msg(&session->log, log_error, "pipe command failed to execute, session aborted");
+                return 1;
+            } else if (WEXITSTATUS(pipe_status) != 0) {
+                int return_code = 554; /* permanent error */
+                switch (WEXITSTATUS(pipe_status)) {
+                case EX_NOHOST:
+                case EX_UNAVAILABLE:
+                case EX_OSERR:
+                case EX_TEMPFAIL:
+                    return_code = 451; /* temporary error */
+                    break;
+                case EX_USAGE:
+                case EX_DATAERR:
+                case EX_NOINPUT:
+                case EX_SOFTWARE:
+                case EX_OSFILE:
+                case EX_CANTCREAT:
+                case EX_IOERR:
+                case EX_PROTOCOL:
+                case EX_NOPERM:
+                case EX_CONFIG:
+                default:
+                    break;
+                }
+                smtp_write_line(session, "%d Pipe command reported error %d", return_code, WEXITSTATUS(pipe_status));
+                log_msg(&session->log, log_error, "pipe command reported error %d, session aborted", WEXITSTATUS(pipe_status));
+                return 1;
+            }
+            if (copy_error) {
+                smtp_write_line(session, "554 Pipe command did not receive complete mail");
+                log_msg(&session->log, log_error, "pipe command did not receive complete mail, session aborted");
+                return 1;
+            }
+            if (smtp_write_line(session, "250 Ok, mail was piped") != 0)
+                return 1;
+            log_msg(&session->log, log_info, "mail was piped successfully");
         }
-        if (copy_error) {
-            smtp_write_line(session, "554 Pipe command did not receive complete mail");
-            log_msg(&session->log, log_error, "pipe command did not receive complete mail, session aborted");
-            return 1;
-        }
-
-        if (smtp_write_line(session, "250 Ok, mail was piped") != 0)
-            return 1;
-        log_msg(&session->log, log_info, "mail was piped successfully");
         if (smtp_read_line(session) != 0) {
             log_msg(&session->log, log_info, "client ended session without sending QUIT");
             break; /* ignore missing QUIT */
@@ -977,6 +1034,7 @@ int parse_command_line(int argc, char* argv[],
         int* log_to_syslog, const char** log_file,
         const char** hostname,
         const char** command,
+        long long* max_mailsize,
         char** user, char** password,
         const char** tls_cert_file, const char** tls_key_file,
         const char** tls_priorities,
@@ -991,6 +1049,7 @@ int parse_command_line(int argc, char* argv[],
         msmtpd_option_log,
         msmtpd_option_hostname,
         msmtpd_option_command,
+        msmtpd_option_max_mailsize,
         msmtpd_option_auth,
         msmtpd_option_tls_cert_file,
         msmtpd_option_tls_key_file,
@@ -1007,6 +1066,7 @@ int parse_command_line(int argc, char* argv[],
         { "log", required_argument, 0, msmtpd_option_log },
         { "hostname", required_argument, 0, msmtpd_option_hostname },
         { "command", required_argument, 0, msmtpd_option_command },
+        { "max-mailsize", required_argument, 0, msmtpd_option_max_mailsize },
         { "auth", required_argument, 0, msmtpd_option_auth },
         { "tls-cert-file", required_argument, 0, msmtpd_option_tls_cert_file },
         { "tls-key-file", required_argument, 0, msmtpd_option_tls_key_file },
@@ -1039,7 +1099,18 @@ int parse_command_line(int argc, char* argv[],
             *interface = optarg;
             break;
         case msmtpd_option_port:
-            *port = atoi(optarg);
+            {
+                long x;
+                char* p;
+                errno = 0;
+                x = strtol(optarg, &p, 10);
+                if (p == optarg || x <= 0 || x > 65535 || *p != '\0') {
+                    fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
+                            options[option_index].name);
+                    return 1;
+                }
+                *port = x;
+            }
             break;
         case msmtpd_option_log:
             if (strcmp(optarg, "none") == 0) {
@@ -1058,6 +1129,20 @@ int parse_command_line(int argc, char* argv[],
             break;
         case msmtpd_option_command:
             *command = optarg;
+            break;
+        case msmtpd_option_max_mailsize:
+            {
+                long long x;
+                char* p;
+                errno = 0;
+                x = strtoll(optarg, &p, 10);
+                if (p == optarg || x <= 0 || (x == LLONG_MAX && errno == ERANGE) || *p != '\0') {
+                    fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
+                            options[option_index].name);
+                    return 1;
+                }
+                *max_mailsize = x;
+            }
             break;
         case msmtpd_option_auth:
             {
@@ -1136,6 +1221,7 @@ int main(int argc, char* argv[])
     const char* log_file = NULL;
     const char* hostname = DEFAULT_HOSTNAME;
     const char* command = DEFAULT_COMMAND;
+    long long max_mailsize = DEFAULT_MAX_MAILSIZE;
     char* user = NULL;
     char* password = NULL;
     const char* tls_cert_file = NULL;
@@ -1151,6 +1237,7 @@ int main(int argc, char* argv[])
                 &log_to_syslog, &log_file,
                 &hostname,
                 &command,
+                &max_mailsize,
                 &user, &password,
                 &tls_cert_file, &tls_key_file,
                 &tls_priorities,
@@ -1177,6 +1264,7 @@ int main(int argc, char* argv[])
         printf("                  or log to syslog or log to the given file\n");
         printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --command=cmd   pipe mails to cmd instead of %s\n", DEFAULT_COMMAND);
+        printf("  --max-mailsize=BYTES    use this mail size limit instead of %lld\n", DEFAULT_MAX_MAILSIZE);
         printf("  --auth=user[,passwordeval] require authentication with this user name;\n");
         printf("                  the password will be retrieved from the given\n");
         printf("                  passwordeval command or, if none is given, from\n");
@@ -1220,7 +1308,7 @@ int main(int argc, char* argv[])
         int impose_auth_delay = 1; /* since we cannot keep track of auth failures in inetd mode */
         ret = msmtpd_session(&session,
                 tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
-                command, user, password, impose_auth_delay);
+                command, max_mailsize, user, password, impose_auth_delay);
         smtp_session_close(&session);
         /* We are no daemon, so we can just signal error with exit status 1 and success with 0 */
         ret = (ret == 0 ? 0 : 1);
@@ -1333,7 +1421,7 @@ int main(int argc, char* argv[])
                         MAX_ACTIVE_SESSIONS, impose_auth_delay ? "yes" : "no");
                 int ret = msmtpd_session(&session,
                         tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
-                        command, user, password, impose_auth_delay);
+                        command, max_mailsize, user, password, impose_auth_delay);
                 log_msg(&session.log, log_info, "closing connection");
                 smtp_session_close(&session);
                 close(conn_fd);

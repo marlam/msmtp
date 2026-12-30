@@ -171,6 +171,7 @@ Description=msmtpd SMTP daemon
 Type=simple
 StandardInput=socket
 ExecStart=%h/.local/bin/msmtpd --inetd --log=syslog \\
+        --max-mailsize=268435456 \\
         --auth=msmtpd-user,'gpg -q -d ~/.msmtpd-password.gpg'
 .EE
 .br

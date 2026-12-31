@@ -780,6 +780,11 @@ int msmtpd_session(smtp_session_t* session,
                 return 1;
             return 0;
         }
+        if (tls_cert_file && !tls_active) {
+            smtp_write_line(session, "530 Must issue STARTTLS first");
+            log_msg(&session->log, log_info, "client sent MAIL FROM without TLS, session aborted");
+            return 1;
+        }
         const char* next_token_start = NULL;
         if (get_addr(session->buffer + 10, buf2, 1, &addrlen, &next_token_start) != 0) {
             log_msg(&session->log, log_error, "invalid address in MAIL FROM, session aborted");

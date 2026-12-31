@@ -543,13 +543,6 @@ int msmtpd_session(smtp_session_t* session,
     int ehlo_not_helo;
     char ehlo_name[SMTP_BUFSIZE];
     size_t addrlen;
-    char* cmd;
-    char* tmpcmd;
-    size_t cmd_blocks;
-    size_t cmd_index;
-    int envfrom_was_handled;
-    int recipient_was_seen;
-    size_t i;
 
     tls_active = 0;
 #if HAVE_TLS
@@ -765,10 +758,6 @@ int msmtpd_session(smtp_session_t* session,
             }
         }
 
-        cmd_index = 0;
-        envfrom_was_handled = 0;
-        recipient_was_seen = 0;
-
         if (strncasecmp(session->buffer, "MAIL FROM:", 10) != 0 && strcasecmp(session->buffer, "QUIT") != 0) {
             log_msg(&session->log, log_error, "client did not send MAIL FROM or QUIT, session aborted");
             smtp_write_line(session, "500 Expected MAIL FROM:<addr> or QUIT");
@@ -805,22 +794,35 @@ int msmtpd_session(smtp_session_t* session,
             }
         }
 
-        cmd_blocks = 1;
+        size_t cmd_blocks = 1;
         while (cmd_blocks * CMD_BLOCK_SIZE < strlen(command) + addrlen + 2 * SMTP_BUFSIZE)
             cmd_blocks++;
-        cmd = malloc(cmd_blocks * CMD_BLOCK_SIZE);
+        char* cmd = malloc(cmd_blocks * CMD_BLOCK_SIZE);
         if (!cmd) {
             log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
             smtp_write_line(session, "554 %s", strerror(ENOMEM));
             return 1;
         }
 
-        for (i = 0; command[i];) {
+        size_t cmd_index = 0;
+        int envfrom_was_handled = 0;
+        int mailname_was_handled = 0;
+        char tmpf_name[] = "/tmp/msmtpd-XXXXXX";
+        size_t tmpf_name_len = strlen(tmpf_name);
+        int tmpf_name_in_cmd = 0;
+        size_t tmpf_name_in_cmd_index = 0;
+        for (size_t i = 0; command[i];) {
             if (!envfrom_was_handled && command[i] == '%' && command[i + 1] == 'F') {
                 memcpy(cmd + cmd_index, buf2, addrlen);
                 cmd_index += addrlen;
                 i += 2;
                 envfrom_was_handled = 1;
+            } else if (!mailname_was_handled && command[i] == '%' && command[i + 1] == 'M') {
+                tmpf_name_in_cmd = 1;
+                tmpf_name_in_cmd_index = cmd_index;
+                cmd_index += tmpf_name_len;
+                i += 2;
+                mailname_was_handled = 1;
             } else {
                 cmd[cmd_index] = command[i];
                 cmd_index++;
@@ -830,6 +832,7 @@ int msmtpd_session(smtp_session_t* session,
         if (smtp_write_line(session, "250 Ok") != 0)
             return 1;
 
+        int recipient_was_seen = 0;
         for (;;) {
             if (smtp_read_line(session) != 0) {
                 log_msg(&session->log, log_error, "client did not send command, session aborted");
@@ -868,7 +871,7 @@ int msmtpd_session(smtp_session_t* session,
                         free(cmd);
                         return 1;
                     }
-                    tmpcmd = realloc(cmd, cmd_blocks * CMD_BLOCK_SIZE);
+                    char* tmpcmd = realloc(cmd, cmd_blocks * CMD_BLOCK_SIZE);
                     if (!tmpcmd) {
                         smtp_write_line(session, "554 %s", strerror(ENOMEM));
                         log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
@@ -888,10 +891,22 @@ int msmtpd_session(smtp_session_t* session,
         cmd[cmd_index++] = '\0';
 
         /* buffer the whole mail into a temporary file before invoking the command */
-        FILE* tmpf = tmpfile();
+        int tmpf_fd = mkstemp(tmpf_name);
+        if (tmpf_fd < 0) {
+            smtp_write_line(session, "554 Cannot receive mail");
+            log_msg(&session->log, log_error, "cannot create temporary file (%s), session aborted", strerror(errno));
+            free(cmd);
+            return 1;
+        }
+        if (tmpf_name_in_cmd) {
+            memcpy(cmd + tmpf_name_in_cmd_index, tmpf_name, tmpf_name_len);
+        }
+        FILE* tmpf = fdopen(tmpf_fd, "r+");
         if (!tmpf) {
             smtp_write_line(session, "554 Cannot receive mail");
-            log_msg(&session->log, log_error, "cannot create temporary file, session aborted");
+            log_msg(&session->log, log_error, "cannot open temporary file (%s), session aborted", strerror(errno));
+            close(tmpf_fd);
+            unlink(tmpf_name);
             free(cmd);
             return 1;
         }
@@ -915,6 +930,7 @@ int msmtpd_session(smtp_session_t* session,
         /* then append the mail */
         if (smtp_write_line(session, "354 Send data") != 0) {
             fclose(tmpf);
+            unlink(tmpf_name);
             free(cmd);
             return 1;
         }
@@ -923,11 +939,13 @@ int msmtpd_session(smtp_session_t* session,
             smtp_write_line(session, "552 Message exceeds maximum size");
             log_msg(&session->log, log_error, "mail too large, will not be piped");
             fclose(tmpf);
+            unlink(tmpf_name);
             free(cmd);
         } else if (pipe_error == 1) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot write mail to temporary file, session aborted");
             fclose(tmpf);
+            unlink(tmpf_name);
             free(cmd);
             return 1;
         } else {
@@ -936,6 +954,7 @@ int msmtpd_session(smtp_session_t* session,
                 smtp_write_line(session, "554 Cannot receive mail");
                 log_msg(&session->log, log_error, "cannot rewind temporary file, session aborted");
                 fclose(tmpf);
+                unlink(tmpf_name);
                 free(cmd);
                 return 1;
             }
@@ -947,17 +966,21 @@ int msmtpd_session(smtp_session_t* session,
                 smtp_write_line(session, "554 Cannot start pipe command");
                 log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
                 fclose(tmpf);
+                unlink(tmpf_name);
                 return 1;
             }
             int copy_error = 0;
-            if (copy_data(session, pipe, tmpf, mailsize) != 0) {
-                /* should never happen, and if it does we cannot do much:
-                 * the pipe command might deliver an incomplete mail */
-                log_msg(&session->log, log_error, "mail piping incomplete; pipe command executed anyway");
-                copy_error = 1;
+            if (!tmpf_name_in_cmd) {
+                if (copy_data(session, pipe, tmpf, mailsize) != 0) {
+                    /* should never happen, and if it does we cannot do much:
+                     * the pipe command might deliver an incomplete mail */
+                    log_msg(&session->log, log_error, "mail piping incomplete; pipe command executed anyway");
+                    copy_error = 1;
+                }
             }
-            fclose(tmpf);
             int pipe_status = pclose(pipe);
+            fclose(tmpf);
+            unlink(tmpf_name);
             if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
                 smtp_write_line(session, "554 Pipe command failed to execute");
                 log_msg(&session->log, log_error, "pipe command failed to execute, session aborted");

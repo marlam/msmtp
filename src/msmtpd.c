@@ -3,7 +3,7 @@
  *
  * This file is part of msmtp, an SMTP client.
  *
- * Copyright (C) 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026
+ * Copyright (C) 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027
  * Martin Lambers <marlam@marlam.de>
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -69,9 +69,8 @@ static const int DEFAULT_MAX_SESSIONS = 16;
 static const int SOCKET_TIMEOUT_SECONDS = 60;
 static const int AUTH_DELAY_SECONDS = 1;
 static const int AUTH_DELAY_EXPIRATION_SECONDS = 60;
+static const size_t MAX_CMD_LEN = 49152;
 #define SMTP_BUFSIZE 1024 /* must be at least 512 according to RFC2821 */
-static const size_t CMD_BLOCK_SIZE = 4096; /* initial buffer size for command */
-static const size_t CMD_MAX_BLOCKS = 16; /* limit memory allocation */
 
 /* Logging */
 
@@ -159,6 +158,40 @@ log_msg(log_t* log,
     }
 }
 
+/* Sanitize a name that came from an EHLO command (client-controlled) or
+ * from getnameinfo() (DNS-controlled). Only [a-zA-Z0-9] and .:- are allowed,
+ * and optionally enclosing '[' ']' (only at beginning and end, and only
+ * together). If the input name does not match these criteria, it will be replaced
+ * with the string "invalid".
+ * The result is never an empty string, and never just "[]", so that even
+ * after stripping enclosing '[' ']' the length is > 0. */
+
+void sanitize_name(char* name /* must be long enough to hold the string "invalid" */)
+{
+    size_t i;
+    for (i = 0; name[i]; i++) {
+        if (!((i == 0 && name[i] == '[') || (name[i + 1] == '\0' && name[i] == ']')
+                    || (name[i] >= 'a' && name[i] <= 'z')
+                    || (name[i] >= 'A' && name[i] <= 'Z')
+                    || (name[i] >= '0' && name[i] <= '9')
+                    || (name[i] == '.' || name[i] == ':' || name[i] == '-'))) {
+            goto invalid;
+        }
+    }
+    /* if '[' appears at the start, ']' must appear at the end (and vice versa) */
+    if ((i > 0 && name[0] == '[') != (i > 0 && name[i - 1] == ']')) {
+        goto invalid;
+    }
+    /* enforce length > 0 */
+    if (i == 0 || (strcmp(name, "[]") == 0)) {
+        goto invalid;
+    }
+    return;
+invalid:
+    strcpy(name, "invalid");
+    return;
+}
+
 /* Get the remote IP address. Result may be "unknown" but only if inetd mode is
  * used on something that is not a socket. */
 
@@ -186,20 +219,6 @@ void get_remote_ip(const struct sockaddr_storage* addr, socklen_t addr_len,
 /* Get the remote name. Result may be empty (if no name can be determined) or
  * "invalid" (if a name is determined but contains unsafe characters) */
 
-void sanitize_name(char* name /* must be long enough to hold the string "invalid" */)
-{
-    for (int i = 0; name[i]; i++) {
-        if (!((i == 0 && name[i] == '[') || (name[i + 1] == '\0' && name[i] == ']')
-                    || (name[i] >= 'a' && name[i] <= 'z')
-                    || (name[i] >= 'A' && name[i] <= 'Z')
-                    || (name[i] >= '0' && name[i] <= '9')
-                    || (name[i] == '.' || name[i] == ':' || name[i] == '-'))) {
-            strcpy(name, "invalid");
-            break;
-        }
-    }
-}
-
 void get_remote_name(const struct sockaddr_storage* addr, socklen_t addr_len,
         char* remote_name /* must have size NI_MAXHOST */)
 {
@@ -210,6 +229,249 @@ void get_remote_name(const struct sockaddr_storage* addr, socklen_t addr_len,
         return;
     }
     sanitize_name(remote_name);
+}
+
+/* Read a mail address enclosed in < and > */
+
+int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen, const char** next_token_start)
+{
+    char* p;
+
+    /* Skip spaces */
+    while (*inbuf == ' ')
+        inbuf++;
+    /* Copy content between '<' and '>' */
+    if (inbuf[0] != '<')
+        return 1;
+    const char* closing_angle_bracket = strchr(inbuf + 1, '>');
+    if (!closing_angle_bracket)
+        return 1;
+    size_t len = closing_angle_bracket - inbuf - 1;
+    memcpy(outbuf, inbuf + 1, len);
+    outbuf[len] = '\0';
+    /* Check if characters are valid */
+    for (p = outbuf; *p; p++) {
+        if ((*p >= 'a' && *p <= 'z')
+                || (*p >= 'A' && *p <= 'Z')
+                || (*p >= '0' && *p <= '9')
+                || (p > outbuf && *p == '-') /* must not start with hyphen */
+                || *p == '.' || *p == '@' || *p == '_'
+                || *p == '+' || *p == '/'
+                || *p == '=') {
+            /* Character allowed. Note that this set is very restrictive;
+             * more characters might be added to the whitelist if the need
+             * arises. But beware: mail addresses will be part of the
+             * mail pipe command line and therefore will be passed to a shell. */
+            continue;
+        } else {
+            /* Invalid character */
+            return 1;
+        }
+    }
+    /* Check for special case of zero length */
+    if (outbuf[0] == '\0') {
+        if (allow_empty) {
+            strcpy(outbuf, "MAILER-DAEMON");
+            len = 13;
+        } else {
+            return 1;
+        }
+    }
+    /* Store length */
+    *addrlen = len;
+    if (next_token_start) {
+        *next_token_start = closing_angle_bracket + 1;
+    } else if (closing_angle_bracket[1] != '\0') {
+        /* trailing garbage */
+        return 1;
+    }
+    return 0;
+}
+
+/* Read a SIZE= specifier */
+
+int get_declared_mailsize(const char* inbuf, long long* declared_mailsize)
+{
+    if (*inbuf != ' ')
+        return 1;
+    while (*inbuf == ' ')
+        inbuf++;
+    if (strncasecmp(inbuf, "SIZE=", 5) == 0 && (inbuf[5] >= '0' && inbuf[5] <= '9')) {
+        char* p = NULL;
+        errno = 0;
+        *declared_mailsize = strtoll(inbuf + 5, &p, 10);
+        if (errno == ERANGE || *p != '\0')
+            return 1;
+    } else {
+        return 1;
+    }
+    return 0;
+}
+
+/* Expand command template
+ *
+ * Expands a command template string by replacing patterns with values.
+ * Supported patterns:
+ *   %% -> literal %
+ *   %F -> envelope-from address
+ *   %M -> temporary file name (space is reserved, filled later)
+ *   %I -> remote IP address
+ *   %N -> remote host name (may be empty)
+ *   %S -> mail size (space is reserved, filled later)
+ *   %E -> EHLO name (IP-literal brackets [ and ] are stripped for shell safety)
+ * Unknown %X patterns are passed through literally.
+ *
+ * Returns the expanded string (to be freed with free()), or NULL on error.
+ * If late is not NULL, it is filled with late-binding information.
+ */
+char* expand_command_template(const char* command,
+        /* %F */
+        const char* envfrom_addr,
+        size_t envfrom_addr_len,
+        /* %I */
+        const char* remote_ip,
+        /* %N */
+        const char* remote_name,
+        /* %E */
+        const char* ehlo_name,
+        /* %M */
+        size_t mailfile_template_len,
+        /* %S */
+        size_t mailsize_template_len,
+        /* information to fill in %M later */
+        int* mailname_in_cmd,
+        size_t* mailname_offset_in_cmd,
+        /* information to fill in %S later */
+        int* mailsize_in_cmd,
+        size_t* mailsize_offset_in_cmd,
+        /* length of resulting command string */
+        size_t* cmd_length)
+{
+    *mailname_in_cmd = 0;
+    *mailsize_in_cmd = 0;
+    *cmd_length = 0;
+    size_t ehlo_len = 0;
+    size_t remote_ip_len = 0;
+    size_t remote_name_len = 0;
+
+    /* First pass: calculate the required size */
+    size_t total = 0;
+    for (size_t i = 0; command[i]; ) {
+        if (command[i] == '%' && command[i + 1] != '\0') {
+            switch (command[i + 1]) {
+            case '%':
+                total++;
+                i += 2;
+                break;
+            case 'F':
+                total += envfrom_addr_len;
+                i += 2;
+                break;
+            case 'M':
+                total += mailfile_template_len;
+                i += 2;
+                break;
+            case 'I':
+                remote_ip_len = strlen(remote_ip);
+                total += remote_ip_len;
+                i += 2;
+                break;
+            case 'N':
+                remote_name_len = strlen(remote_name);
+                total += remote_name_len;
+                i += 2;
+                break;
+            case 'S':
+                total += mailsize_template_len;
+                i += 2;
+                break;
+            case 'E':
+                ehlo_len = strlen(ehlo_name);
+                total += ehlo_len;
+                if (ehlo_len >= 2 && ehlo_name[0] == '[' && ehlo_name[ehlo_len - 1] == ']')
+                    total -= 2;
+                i += 2;
+                break;
+            default:
+                total += 2;
+                i += 2;
+                break;
+            }
+        } else {
+            total++;
+            i++;
+        }
+    }
+
+    /* Allocate */
+    char *cmd = malloc(total + 1);
+    if (!cmd) {
+        return NULL;
+    }
+
+    /* Second pass: fill in the string */
+    size_t cmd_index = 0;
+    for (size_t i = 0; command[i]; ) {
+        if (command[i] == '%' && command[i + 1] != '\0') {
+            switch (command[i + 1]) {
+            case '%':
+                cmd[cmd_index++] = '%';
+                i += 2;
+                break;
+            case 'F':
+                memcpy(cmd + cmd_index, envfrom_addr, envfrom_addr_len);
+                cmd_index += envfrom_addr_len;
+                i += 2;
+                break;
+            case 'M':
+                *mailname_in_cmd = 1;
+                *mailname_offset_in_cmd = cmd_index;
+                /* Fill reserved space with ' ' */
+                memset(cmd + cmd_index, ' ', mailfile_template_len);
+                cmd_index += mailfile_template_len;
+                i += 2;
+                break;
+            case 'I':
+                memcpy(cmd + cmd_index, remote_ip, remote_ip_len);
+                cmd_index += remote_ip_len;
+                i += 2;
+                break;
+            case 'N':
+                memcpy(cmd + cmd_index, remote_name, remote_name_len);
+                cmd_index += remote_name_len;
+                i += 2;
+                break;
+            case 'S':
+                *mailsize_in_cmd = 1;
+                *mailsize_offset_in_cmd = cmd_index;
+                /* Fill reserved space with ' ' */
+                memset(cmd + cmd_index, ' ', mailsize_template_len);
+                cmd_index += mailsize_template_len;
+                i += 2;
+                break;
+            case 'E':
+                /* Strip shell-unsafe IP-literal brackets [xxx] */
+                if (ehlo_len >= 2 && ehlo_name[0] == '[' && ehlo_name[ehlo_len - 1] == ']') {
+                    memcpy(cmd + cmd_index, ehlo_name + 1, ehlo_len - 2);
+                    cmd_index += ehlo_len - 2;
+                } else {
+                    memcpy(cmd + cmd_index, ehlo_name, ehlo_len);
+                    cmd_index += ehlo_len;
+                }
+                i += 2;
+                break;
+            default:
+                cmd[cmd_index++] = command[i++];
+                cmd[cmd_index++] = command[i++];
+                break;
+            }
+        } else {
+            cmd[cmd_index++] = command[i++];
+        }
+    }
+    cmd[cmd_index] = '\0';
+    *cmd_length = cmd_index;
+    return cmd;
 }
 
 /* Read SMTP command from client */
@@ -347,82 +609,8 @@ int smtp_write_line(smtp_session_t* session, const char *format, ...)
     return e;
 }
 
-/* Read a mail address enclosed in < and > */
-int get_addr(const char* inbuf, char* outbuf, int allow_empty, size_t* addrlen, const char** next_token_start)
-{
-    char* p;
-
-    /* Skip spaces */
-    while (*inbuf == ' ')
-        inbuf++;
-    /* Copy content between '<' and '>' */
-    if (inbuf[0] != '<')
-        return 1;
-    const char* closing_angle_bracket = strchr(inbuf + 1, '>');
-    if (!closing_angle_bracket)
-        return 1;
-    size_t len = closing_angle_bracket - inbuf - 1;
-    memcpy(outbuf, inbuf + 1, len);
-    outbuf[len] = '\0';
-    /* Check if characters are valid */
-    for (p = outbuf; *p; p++) {
-        if ((*p >= 'a' && *p <= 'z')
-                || (*p >= 'A' && *p <= 'Z')
-                || (*p >= '0' && *p <= '9')
-                || (p > outbuf && *p == '-') /* must not start with hyphen */
-                || *p == '.' || *p == '@' || *p == '_'
-                || *p == '+' || *p == '/'
-                || *p == '=') {
-            /* Character allowed. Note that this set is very restrictive;
-             * more characters might be added to the whitelist if the need
-             * arises. But beware: mail addresses will be part of the
-             * mail pipe command line and therefore will be passed to a shell. */
-            continue;
-        } else {
-            /* Invalid character */
-            return 1;
-        }
-    }
-    /* Check for special case of zero length */
-    if (outbuf[0] == '\0') {
-        if (allow_empty) {
-            strcpy(outbuf, "MAILER-DAEMON");
-            len = 13;
-        } else {
-            return 1;
-        }
-    }
-    /* Store length */
-    *addrlen = len;
-    if (next_token_start) {
-        *next_token_start = closing_angle_bracket + 1;
-    } else if (closing_angle_bracket[1] != '\0') {
-        /* trailing garbage */
-        return 1;
-    }
-    return 0;
-}
-
-/* Read a SIZE= specifier */
-int get_declared_mailsize(const char* inbuf, long long* declared_mailsize)
-{
-    if (*inbuf != ' ')
-        return 1;
-    while (*inbuf == ' ')
-        inbuf++;
-    if (strncasecmp(inbuf, "SIZE=", 5) == 0 && (inbuf[5] >= '0' && inbuf[5] <= '9')) {
-        char* p = NULL;
-        errno = 0;
-        *declared_mailsize = strtoll(inbuf + 5, &p, 10);
-        if (errno == ERANGE || *p != '\0')
-            return 1;
-    } else {
-        return 1;
-    }
-    return 0;
-}
-
 /* Pipe a mail into a file */
+
 int smtp_pipe(smtp_session_t* session, FILE* f, long long max_mailsize)
 {
     int line_starts;
@@ -508,6 +696,7 @@ int smtp_pipe(smtp_session_t* session, FILE* f, long long max_mailsize)
 }
 
 /* Copy data from one FILE to another */
+
 int copy_data(smtp_session_t* session, FILE* dst, FILE* src, off_t count)
 {
     char buf[8192];
@@ -540,15 +729,16 @@ int copy_data(smtp_session_t* session, FILE* dst, FILE* src, off_t count)
 }
 
 /* SMTP session with input and output from FILE descriptors.
- * Mails are piped to the given command, where the first occurrence of %F
- * will be replaced with the envelope-from address, and all recipient addresses
- * will be appended as arguments.
+ * Mails are piped to the given command, with patterns expanded
+ * via expand_command_template().
+ * All recipient addresses are appended as additional arguments.
  *
  * Return value:
  * 0 if the session ended normally / successfully
  * 1 if the session had errors and/or was aborted
  * 2 same as 1 and the session had authentication failures
  * */
+
 int msmtpd_session(smtp_session_t* session,
         const char* tls_cert_file, const char* tls_key_file,
         const char* tls_priorities, int tls_starttls,
@@ -604,12 +794,8 @@ int msmtpd_session(smtp_session_t* session,
         }
         ehlo_not_helo = (strncasecmp(session->buffer, "EHLO", 4) == 0);
         /* save EHLO name for the Received header, but sanitize it */
-        if (session->buffer[5] == '\0') {
-            strcpy(ehlo_name, "unknown");
-        } else {
-            strcpy(ehlo_name, session->buffer + 5);
-            sanitize_name(ehlo_name);
-        }
+        strcpy(ehlo_name, session->buffer + 5);
+        sanitize_name(ehlo_name);
         /* send EHLO/HELO response */
         if (ehlo_not_helo) {
             int advertise_starttls = 0;
@@ -811,43 +997,34 @@ int msmtpd_session(smtp_session_t* session,
             }
         }
 
-        size_t cmd_blocks = 1;
-        while (cmd_blocks * CMD_BLOCK_SIZE < strlen(command) + addrlen + 2 * SMTP_BUFSIZE)
-            cmd_blocks++;
-        char* cmd = malloc(cmd_blocks * CMD_BLOCK_SIZE);
+        /* Build command from template */
+        char mailfile_template[] = "/tmp/msmtpd-XXXXXX";
+        size_t mailfile_template_len = strlen(mailfile_template);
+        size_t mailsize_template_len = 24; /* enough space for any 64 bit off_t */
+        int mailname_in_cmd = 0;
+        size_t mailname_offset_in_cmd = 0;
+        int mailsize_in_cmd = 0;
+        size_t mailsize_offset_in_cmd = 0;
+        size_t cmd_index = 0;
+        char* cmd = expand_command_template(command,
+                /* %F */ buf2, addrlen,
+                /* %I */ session->remote_ip,
+                /* %N */ session->remote_name,
+                /* %E */ ehlo_name,
+                /* %M */ mailfile_template_len,
+                /* %S */ mailsize_template_len,
+                /* to fill %M later */ &mailname_in_cmd, &mailname_offset_in_cmd,
+                /* to fill %S later */ &mailsize_in_cmd, &mailsize_offset_in_cmd,
+                &cmd_index);
         if (!cmd) {
             log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
             smtp_write_line(session, "554 %s", strerror(ENOMEM));
             return 1;
         }
-
-        size_t cmd_index = 0;
-        int envfrom_was_handled = 0;
-        int mailname_was_handled = 0;
-        char tmpf_name[] = "/tmp/msmtpd-XXXXXX";
-        size_t tmpf_name_len = strlen(tmpf_name);
-        int tmpf_name_in_cmd = 0;
-        size_t tmpf_name_in_cmd_index = 0;
-        for (size_t i = 0; command[i];) {
-            if (!envfrom_was_handled && command[i] == '%' && command[i + 1] == 'F') {
-                memcpy(cmd + cmd_index, buf2, addrlen);
-                cmd_index += addrlen;
-                i += 2;
-                envfrom_was_handled = 1;
-            } else if (!mailname_was_handled && command[i] == '%' && command[i + 1] == 'M') {
-                tmpf_name_in_cmd = 1;
-                tmpf_name_in_cmd_index = cmd_index;
-                cmd_index += tmpf_name_len;
-                i += 2;
-                mailname_was_handled = 1;
-            } else {
-                cmd[cmd_index] = command[i];
-                cmd_index++;
-                i++;
-            }
-        }
-        if (smtp_write_line(session, "250 Ok") != 0)
+        if (smtp_write_line(session, "250 Ok") != 0) {
+            free(cmd);
             return 1;
+        }
 
         int recipient_was_seen = 0;
         for (;;) {
@@ -880,50 +1057,46 @@ int msmtpd_session(smtp_session_t* session,
                     free(cmd);
                     return 1;
                 }
-                if (cmd_index + 1 + addrlen + 1 >= cmd_blocks * CMD_BLOCK_SIZE) {
-                    cmd_blocks++;
-                    if (cmd_blocks > CMD_MAX_BLOCKS) {
-                        smtp_write_line(session, "554 Too many recipients");
-                        log_msg(&session->log, log_error, "too many recipients, session aborted");
-                        free(cmd);
-                        return 1;
-                    }
-                    char* tmpcmd = realloc(cmd, cmd_blocks * CMD_BLOCK_SIZE);
-                    if (!tmpcmd) {
-                        smtp_write_line(session, "554 %s", strerror(ENOMEM));
-                        log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
-                        free(cmd);
-                        return 1;
-                    }
-                    cmd = tmpcmd;
+                if (cmd_index + 1 + addrlen + 1 > MAX_CMD_LEN) {
+                    smtp_write_line(session, "554 Too many recipients");
+                    log_msg(&session->log, log_error, "too many recipients, session aborted");
+                    free(cmd);
+                    return 1;
                 }
+                char* tmpcmd = realloc(cmd, cmd_index + 1 + addrlen + 1);
+                if (!tmpcmd) {
+                    smtp_write_line(session, "554 %s", strerror(ENOMEM));
+                    log_msg(&session->log, log_error, "%s, session aborted", strerror(ENOMEM));
+                    free(cmd);
+                    return 1;
+                }
+                cmd = tmpcmd;
                 cmd[cmd_index++] = ' ';
                 memcpy(cmd + cmd_index, buf2, addrlen);
                 cmd_index += addrlen;
-                if (smtp_write_line(session, "250 Ok") != 0)
+                cmd[cmd_index] = '\0';
+                if (smtp_write_line(session, "250 Ok") != 0) {
+                    free(cmd);
                     return 1;
+                }
                 recipient_was_seen = 1;
             }
         }
-        cmd[cmd_index++] = '\0';
 
         /* buffer the whole mail into a temporary file before invoking the command */
-        int tmpf_fd = mkstemp(tmpf_name);
+        int tmpf_fd = mkstemp(mailfile_template);
         if (tmpf_fd < 0) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot create temporary file (%s), session aborted", strerror(errno));
             free(cmd);
             return 1;
         }
-        if (tmpf_name_in_cmd) {
-            memcpy(cmd + tmpf_name_in_cmd_index, tmpf_name, tmpf_name_len);
-        }
         FILE* tmpf = fdopen(tmpf_fd, "r+");
         if (!tmpf) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot open temporary file (%s), session aborted", strerror(errno));
             close(tmpf_fd);
-            unlink(tmpf_name);
+            unlink(mailfile_template);
             free(cmd);
             return 1;
         }
@@ -947,7 +1120,7 @@ int msmtpd_session(smtp_session_t* session,
         /* then append the mail */
         if (smtp_write_line(session, "354 Send data") != 0) {
             fclose(tmpf);
-            unlink(tmpf_name);
+            unlink(mailfile_template);
             free(cmd);
             return 1;
         }
@@ -956,13 +1129,13 @@ int msmtpd_session(smtp_session_t* session,
             smtp_write_line(session, "552 Message exceeds maximum size");
             log_msg(&session->log, log_error, "mail too large, will not be piped");
             fclose(tmpf);
-            unlink(tmpf_name);
+            unlink(mailfile_template);
             free(cmd);
         } else if (pipe_error == 1) {
             smtp_write_line(session, "554 Cannot receive mail");
             log_msg(&session->log, log_error, "cannot write mail to temporary file, session aborted");
             fclose(tmpf);
-            unlink(tmpf_name);
+            unlink(mailfile_template);
             free(cmd);
             return 1;
         } else {
@@ -971,9 +1144,18 @@ int msmtpd_session(smtp_session_t* session,
                 smtp_write_line(session, "554 Cannot receive mail");
                 log_msg(&session->log, log_error, "cannot rewind temporary file, session aborted");
                 fclose(tmpf);
-                unlink(tmpf_name);
+                unlink(mailfile_template);
                 free(cmd);
                 return 1;
+            }
+            /* Fill in the last remaining pieces into cmd */
+            if (mailname_in_cmd) {
+                memcpy(cmd + mailname_offset_in_cmd, mailfile_template, strlen(mailfile_template));
+            }
+            if (mailsize_in_cmd) {
+                char mailsize_str[mailsize_template_len + 1];
+                int len = snprintf(mailsize_str, sizeof(mailsize_str), "%lld", (long long)mailsize);
+                memcpy(cmd + mailsize_offset_in_cmd, mailsize_str, len);
             }
             /* send the mail in the temporary file to the command */
             log_msg(&session->log, log_info, "pipe command is %s", cmd);
@@ -983,11 +1165,12 @@ int msmtpd_session(smtp_session_t* session,
                 smtp_write_line(session, "554 Cannot start pipe command");
                 log_msg(&session->log, log_error, "cannot start pipe command, session aborted");
                 fclose(tmpf);
-                unlink(tmpf_name);
+                unlink(mailfile_template);
                 return 1;
             }
             int copy_error = 0;
-            if (!tmpf_name_in_cmd) {
+            /* Only copy to the pipe command's stdin if we did not have %M in the command */
+            if (!mailname_in_cmd) {
                 if (copy_data(session, pipe, tmpf, mailsize) != 0) {
                     /* should never happen, and if it does we cannot do much:
                      * the pipe command might deliver an incomplete mail */
@@ -997,7 +1180,7 @@ int msmtpd_session(smtp_session_t* session,
             }
             int pipe_status = pclose(pipe);
             fclose(tmpf);
-            unlink(tmpf_name);
+            unlink(mailfile_template);
             if (pipe_status == -1 || !WIFEXITED(pipe_status)) {
                 smtp_write_line(session, "554 Pipe command failed to execute");
                 log_msg(&session->log, log_error, "pipe command failed to execute, session aborted");
@@ -1328,7 +1511,15 @@ int main(int argc, char* argv[])
         printf("  --log=none|syslog|FILE  do not log anything (default)\n");
         printf("                  or log to syslog or log to the given file\n");
         printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
-        printf("  --command=cmd   pipe mails to cmd instead of %s\n", DEFAULT_COMMAND);
+        printf("  --command=cmd   pipe mails to cmd instead of \"%s\"\n", DEFAULT_COMMAND);
+        printf("                  Supported patterns in cmd:\n");
+        printf("                  %%F: envelope-from address\n");
+        printf("                  %%M: mail file name\n");
+        printf("                  %%I: remote IP address (may be \"unknown\")\n");
+        printf("                  %%N: remote host name (may be empty)\n");
+        printf("                  %%S: mail size in bytes\n");
+        printf("                  %%E: EHLO name (may be \"invalid\")\n");
+        printf("                  %%%%: literal %%\n");
         printf("  --max-mailsize=BYTES    use this mail size limit instead of %lld\n", DEFAULT_MAX_MAILSIZE);
         printf("  --max-sessions=N        allow at most N active sessions instead of %d\n", DEFAULT_MAX_SESSIONS);
         printf("  --auth=user[,passwordeval] require authentication with this user name;\n");

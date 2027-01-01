@@ -1,6 +1,6 @@
 .\" -*-nroff-*-
 .\"
-.\" Copyright (C) 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026
+.\" Copyright (C) 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027
 .\" Martin Lambers
 .\"
 .\" Permission is granted to copy, distribute and/or modify this document
@@ -59,7 +59,28 @@ Set logging: none (default), syslog, or logging to the given file.
 Use this host name instead of localhost.
 .IP "\-\-command=\fIcmd\fP"
 Pipe mails to \fIcmd\fP instead of msmtp.
+.br
+The space-separated list of recipients will be appended to this command as arguments.
+.br
 Make sure to end this command with \-\- to separate options from arguments.
+.br
+Supported patterns in \fIcmd\fP:
+.RS
+.IP \(bu 2
+\fI%F\fP: envelope-from address
+.IP \(bu 2
+\fI%M\fP: mail file name
+.IP \(bu 2
+\fI%I\fP: remote IP address (may be "unknown")
+.IP \(bu 2
+\fI%N\fP: remote host name (may be empty)
+.IP \(bu 2
+\fI%S\fP: mail size in bytes
+.IP \(bu 2
+\fI%E\fP: EHLO name (may be "invalid")
+.IP \(bu 2
+\fI%%\fP: literal %
+.RE
 .IP "\-\-max\-mailsize=\fIBYTES\fP"
 Use this mail size limit instead of 8388608.
 .IP "\-\-max\-sessions=\fIN\fP

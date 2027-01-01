@@ -1532,7 +1532,18 @@ Set logging: none (default), syslog, or logging to the given file.
 Use this host name instead of localhost.
 @item --command=@var{cmd}
 Pipe mails to @var{cmd} instead of msmtp.
-Make sure to end this command with @samp{--} to separate options from arguments.
+The space-separated list of recipients will be appended to this command as arguments.
+Make sure to end the command with @samp{--} to separate options from arguments.@*
+Supported patterns in @var{cmd}:
+@itemize @bullet
+@item @code{%F}: envelope-from address
+@item @code{%M}: mail file name
+@item @code{%I}: remote IP address (may be "unknown")
+@item @code{%N}: remote host name (may be empty)
+@item @code{%S}: mail size in bytes
+@item @code{%E}: EHLO name (may be "invalid")
+@item @code{%%}: literal %
+@end itemize
 @item --max-mailsize=@var{BYTES}
 Use this mail size limit instead of 8388608.
 @item --max-sessions=@var{N}

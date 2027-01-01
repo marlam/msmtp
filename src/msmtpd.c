@@ -179,7 +179,7 @@ void get_remote_ip(const struct sockaddr_storage* addr, socklen_t addr_len,
             inet_ntop(AF_INET6, &addr6->sin6_addr, remote_ip, INET6_ADDRSTRLEN);
         }
     } else {
-        inet_ntop(AF_INET, &(((struct sockaddr_in*)&addr)->sin_addr), remote_ip, INET6_ADDRSTRLEN);
+        inet_ntop(AF_INET, &(((struct sockaddr_in*)addr)->sin_addr), remote_ip, INET6_ADDRSTRLEN);
     }
 }
 
@@ -219,7 +219,7 @@ typedef struct {
     const char* hostname;
     int fd_in;
     int fd_out;
-    char remote_ip[INET6_ADDRSTRLEN+1];
+    char remote_ip[INET6_ADDRSTRLEN];
     char remote_name[NI_MAXHOST];
 #ifdef HAVE_TLS
     mtls_t mtls;

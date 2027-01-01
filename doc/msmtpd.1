@@ -60,8 +60,10 @@ Use this host name instead of localhost.
 .IP "\-\-command=\fIcmd\fP"
 Pipe mails to \fIcmd\fP instead of msmtp.
 Make sure to end this command with \-\- to separate options from arguments.
-.IP "\-\-max\-max-mailsize=\fIBYTES\fP"
+.IP "\-\-max\-mailsize=\fIBYTES\fP"
 Use this mail size limit instead of 8388608.
+.IP "\-\-max\-sessions=\fIN\fP
+Allow at most N active sessions instead of 16.
 .IP "\-\-auth=\fIuser\fP[,\fIpasswordeval\fP]"
 Require authentication with this user name. The password will be
 retrieved from the given \fIpasswordeval\fP command (this works 

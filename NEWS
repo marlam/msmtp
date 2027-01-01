@@ -1,7 +1,8 @@
 Version 1.8.35:
 - The -F option and from_full_name command now support the same substitution
   patterns that --from/from support.
-- msmtpd: Added support for TLS, the SIZE extension, and a --hostname option.
+- msmtpd: Added support for TLS, the SIZE extension including a --max-mailsize
+  option, a --hostname option, and a --max-sessions option.
 - Removed support for OpenSSL. Use GnuTLS or libtls/LibreTLS instead.
 
 Version 1.8.34:

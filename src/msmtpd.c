@@ -65,7 +65,7 @@ static const char* DEFAULT_INTERFACE = "127.0.0.1";
 static const int DEFAULT_PORT = 25;
 static const char* DEFAULT_COMMAND = BINDIR "/msmtp -f %F --";
 static const long long DEFAULT_MAX_MAILSIZE = 8 * 1024 * 1024;
-static const int MAX_ACTIVE_SESSIONS = 16;
+static const int DEFAULT_MAX_SESSIONS = 16;
 static const int SOCKET_TIMEOUT_SECONDS = 60;
 static const int AUTH_DELAY_SECONDS = 1;
 static const int AUTH_DELAY_EXPIRATION_SECONDS = 60;
@@ -1059,6 +1059,20 @@ void sigchld_action(int signum, siginfo_t* si, void* ucontext)
 }
 
 /* Parse the command line */
+
+int get_longlong(const char* s, long long min, long long max, long long* value)
+{
+    long long x;
+    char* p;
+    errno = 0;
+    x = strtoll(s, &p, 10);
+    if (p == optarg || errno == ERANGE || x < min || x > max || *p != '\0') {
+        return 1;
+    }
+    *value = x;
+    return 0;
+}
+
 int parse_command_line(int argc, char* argv[],
         int* print_version, int* print_help,
         int* inetd,
@@ -1067,6 +1081,7 @@ int parse_command_line(int argc, char* argv[],
         const char** hostname,
         const char** command,
         long long* max_mailsize,
+        int* max_sessions,
         char** user, char** password,
         const char** tls_cert_file, const char** tls_key_file,
         const char** tls_priorities,
@@ -1082,6 +1097,7 @@ int parse_command_line(int argc, char* argv[],
         msmtpd_option_hostname,
         msmtpd_option_command,
         msmtpd_option_max_mailsize,
+        msmtpd_option_max_sessions,
         msmtpd_option_auth,
         msmtpd_option_tls_cert_file,
         msmtpd_option_tls_key_file,
@@ -1099,6 +1115,7 @@ int parse_command_line(int argc, char* argv[],
         { "hostname", required_argument, 0, msmtpd_option_hostname },
         { "command", required_argument, 0, msmtpd_option_command },
         { "max-mailsize", required_argument, 0, msmtpd_option_max_mailsize },
+        { "max-sessions", required_argument, 0, msmtpd_option_max_sessions },
         { "auth", required_argument, 0, msmtpd_option_auth },
         { "tls-cert-file", required_argument, 0, msmtpd_option_tls_cert_file },
         { "tls-key-file", required_argument, 0, msmtpd_option_tls_key_file },
@@ -1107,6 +1124,7 @@ int parse_command_line(int argc, char* argv[],
         { 0, 0, 0, 0 }
     };
 
+    long long tmpval;
     for (;;) {
         int option_index = -1;
         int c = getopt_long(argc, argv, "", options, &option_index);
@@ -1131,18 +1149,12 @@ int parse_command_line(int argc, char* argv[],
             *interface = optarg;
             break;
         case msmtpd_option_port:
-            {
-                long x;
-                char* p;
-                errno = 0;
-                x = strtol(optarg, &p, 10);
-                if (p == optarg || x <= 0 || x > 65535 || *p != '\0') {
-                    fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
-                            options[option_index].name);
-                    return 1;
-                }
-                *port = x;
+            if (get_longlong(optarg, 1, 65535, &tmpval) != 0) {
+                fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
+                        options[option_index].name);
+                return 1;
             }
+            *port = tmpval;
             break;
         case msmtpd_option_log:
             if (strcmp(optarg, "none") == 0) {
@@ -1163,18 +1175,20 @@ int parse_command_line(int argc, char* argv[],
             *command = optarg;
             break;
         case msmtpd_option_max_mailsize:
-            {
-                long long x;
-                char* p;
-                errno = 0;
-                x = strtoll(optarg, &p, 10);
-                if (p == optarg || x <= 0 || (x == LLONG_MAX && errno == ERANGE) || *p != '\0') {
-                    fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
-                            options[option_index].name);
-                    return 1;
-                }
-                *max_mailsize = x;
+            if (get_longlong(optarg, 1, 1024 * 1024 * 1024, &tmpval) != 0) {
+                fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
+                        options[option_index].name);
+                return 1;
             }
+            *max_mailsize = tmpval;
+            break;
+        case msmtpd_option_max_sessions:
+            if (get_longlong(optarg, 1, 1024, &tmpval) != 0) {
+                fprintf(stderr, "%s: invalid argument to option '--%s'\n", argv[0],
+                        options[option_index].name);
+                return 1;
+            }
+            *max_sessions = tmpval;
             break;
         case msmtpd_option_auth:
             {
@@ -1254,6 +1268,7 @@ int main(int argc, char* argv[])
     const char* hostname = DEFAULT_HOSTNAME;
     const char* command = DEFAULT_COMMAND;
     long long max_mailsize = DEFAULT_MAX_MAILSIZE;
+    int max_sessions = DEFAULT_MAX_SESSIONS;
     char* user = NULL;
     char* password = NULL;
     const char* tls_cert_file = NULL;
@@ -1270,6 +1285,7 @@ int main(int argc, char* argv[])
                 &hostname,
                 &command,
                 &max_mailsize,
+                &max_sessions,
                 &user, &password,
                 &tls_cert_file, &tls_key_file,
                 &tls_priorities,
@@ -1297,6 +1313,7 @@ int main(int argc, char* argv[])
         printf("  --hostname=name use this host name instead of %s\n", DEFAULT_HOSTNAME);
         printf("  --command=cmd   pipe mails to cmd instead of %s\n", DEFAULT_COMMAND);
         printf("  --max-mailsize=BYTES    use this mail size limit instead of %lld\n", DEFAULT_MAX_MAILSIZE);
+        printf("  --max-sessions=N        allow at most N active sessions instead of %d\n", DEFAULT_MAX_SESSIONS);
         printf("  --auth=user[,passwordeval] require authentication with this user name;\n");
         printf("                  the password will be retrieved from the given\n");
         printf("                  passwordeval command or, if none is given, from\n");
@@ -1389,7 +1406,7 @@ int main(int argc, char* argv[])
             ret = exit_not_running;
             goto exit;
         }
-        if (listen(listen_fd, MAX_ACTIVE_SESSIONS + 8) < 0) {
+        if (listen(listen_fd, max_sessions + 8) < 0) {
             fprintf(stderr, "%s: cannot listen on socket: %s\n", argv[0], strerror(errno));
             ret = exit_not_running;
             goto exit;
@@ -1411,7 +1428,7 @@ int main(int argc, char* argv[])
 
         /* Accept connection */
         for (;;) {
-            while (atomic_load_explicit(&active_sessions_count, memory_order_relaxed) >= MAX_ACTIVE_SESSIONS) {
+            while (atomic_load_explicit(&active_sessions_count, memory_order_relaxed) >= max_sessions) {
                 sleep(1);
             }
             socklen_t client_len = ipv6 ? sizeof(sa6) : sizeof(sa4);
@@ -1450,7 +1467,7 @@ int main(int argc, char* argv[])
                 smtp_session_init(&session, log_to_syslog, log_file, hostname, conn_fd, conn_fd);
                 log_msg(&session.log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
                         client_ip_str, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
-                        MAX_ACTIVE_SESSIONS, impose_auth_delay ? "yes" : "no");
+                        max_sessions, impose_auth_delay ? "yes" : "no");
                 int ret = msmtpd_session(&session,
                         tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
                         command, max_mailsize, user, password, impose_auth_delay);

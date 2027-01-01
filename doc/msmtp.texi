@@ -1533,8 +1533,10 @@ Use this host name instead of localhost.
 @item --command=@var{cmd}
 Pipe mails to @var{cmd} instead of msmtp.
 Make sure to end this command with @samp{--} to separate options from arguments.
-@item --max-max-mailsize=@var{BYTES}
+@item --max-mailsize=@var{BYTES}
 Use this mail size limit instead of 8388608.
+@item --max-sessions=@var{N}
+Allow at most N active sessions instead of 16.
 @item --auth=@var{user}[,@var{passwordeval}]
 Require authentication with this user name. The password will be
 retrieved from the given @var{passwordeval} command (this works 

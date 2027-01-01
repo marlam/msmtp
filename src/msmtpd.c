@@ -1383,33 +1383,31 @@ int main(int argc, char* argv[])
         /* We are no daemon, so we can just signal error with exit status 1 and success with 0 */
         ret = (ret == 0 ? 0 : 1);
     } else {
-        int ipv6;
-        struct sockaddr_in6 sa6;
-        struct sockaddr_in sa4;
+        struct sockaddr_storage interface_addr;
+        socklen_t interface_addr_len;
         int listen_fd;
         int on = 1;
 
         /* Set interface */
-        memset(&sa6, 0, sizeof(sa6));
-        if (inet_pton(AF_INET6, interface, &sa6.sin6_addr) != 0) {
-            ipv6 = 1;
-            sa6.sin6_family = AF_INET6;
-            sa6.sin6_port = htons(port);
+        memset(&interface_addr, 0, sizeof(interface_addr));
+        if (inet_pton(AF_INET6, interface, &((struct sockaddr_in6 *)&interface_addr)->sin6_addr) != 0) {
+            struct sockaddr_in6 *sa6 = (struct sockaddr_in6 *)&interface_addr;
+            sa6->sin6_family = AF_INET6;
+            sa6->sin6_port = htons(port);
+            interface_addr_len = sizeof(struct sockaddr_in6);
+        } else if (inet_pton(AF_INET, interface, &((struct sockaddr_in *)&interface_addr)->sin_addr) != 0) {
+            struct sockaddr_in *sa4 = (struct sockaddr_in *)&interface_addr;
+            sa4->sin_family = AF_INET;
+            sa4->sin_port = htons(port);
+            interface_addr_len = sizeof(struct sockaddr_in);
         } else {
-            memset(&sa4, 0, sizeof(sa4));
-            if (inet_pton(AF_INET, interface, &sa4.sin_addr) != 0) {
-                ipv6 = 0;
-                sa4.sin_family = AF_INET;
-                sa4.sin_port = htons(port);
-            } else {
-                fprintf(stderr, "%s: invalid interface\n", argv[0]);
-                ret = exit_not_running;
-                goto exit;
-            }
+            fprintf(stderr, "%s: invalid interface\n", argv[0]);
+            ret = exit_not_running;
+            goto exit;
         }
 
         /* Create and set up listening socket */
-        listen_fd = socket(ipv6 ? PF_INET6 : PF_INET, SOCK_STREAM, 0);
+        listen_fd = socket(interface_addr.ss_family, SOCK_STREAM, 0);
         if (listen_fd < 0) {
             fprintf(stderr, "%s: cannot create socket: %s\n", argv[0], strerror(errno));
             ret = exit_not_running;
@@ -1420,9 +1418,7 @@ int main(int argc, char* argv[])
             ret = exit_not_running;
             goto exit;
         }
-        if (bind(listen_fd,
-                    ipv6 ? (struct sockaddr*)&sa6 : (struct sockaddr*)&sa4,
-                    ipv6 ? sizeof(sa6) : sizeof(sa4)) < 0) {
+        if (bind(listen_fd, (struct sockaddr *)&interface_addr, interface_addr_len) < 0) {
             fprintf(stderr, "%s: cannot bind to %s:%d: %s\n", argv[0], interface, port, strerror(errno));
             ret = exit_not_running;
             goto exit;

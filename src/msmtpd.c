@@ -159,12 +159,32 @@ log_msg(log_t* log,
     }
 }
 
-/* Get the remote IP address and host name */
+/* Get the remote IP address. Result may be "unknown" but only if inetd mode is
+ * used on something that is not a socket. */
 
-typedef struct {
-    char remote_ip[INET6_ADDRSTRLEN+1];
-    char remote_name[NI_MAXHOST];
-} connection_info_t;
+void get_remote_ip(const struct sockaddr_storage* addr, socklen_t addr_len,
+        char* remote_ip /* must have size INET6_ADDRSTRLEN */)
+{
+    if (addr_len == 0) {
+        strcpy(remote_ip, "unknown");
+        return;
+    }
+    if (addr->ss_family == AF_INET6) {
+        struct sockaddr_in6* addr6 = (struct sockaddr_in6 *)addr;
+        if (IN6_IS_ADDR_V4MAPPED(&addr6->sin6_addr)) {
+            struct in_addr ipv4_addr;
+            memcpy(&ipv4_addr, &addr6->sin6_addr.s6_addr[12], sizeof(ipv4_addr));
+            inet_ntop(AF_INET, &ipv4_addr, remote_ip, INET6_ADDRSTRLEN);
+        } else {
+            inet_ntop(AF_INET6, &addr6->sin6_addr, remote_ip, INET6_ADDRSTRLEN);
+        }
+    } else {
+        inet_ntop(AF_INET, &(((struct sockaddr_in*)&addr)->sin_addr), remote_ip, INET6_ADDRSTRLEN);
+    }
+}
+
+/* Get the remote name. Result may be empty (if no name can be determined) or
+ * "invalid" (if a name is determined but contains unsafe characters) */
 
 void sanitize_name(char* name /* must be long enough to hold the string "invalid" */)
 {
@@ -180,22 +200,16 @@ void sanitize_name(char* name /* must be long enough to hold the string "invalid
     }
 }
 
-void get_connection_info(int socket, connection_info_t* info)
+void get_remote_name(const struct sockaddr_storage* addr, socklen_t addr_len,
+        char* remote_name /* must have size NI_MAXHOST */)
 {
-    struct sockaddr_storage ss;
-    socklen_t ss_len;
-    ss_len = sizeof(ss);
-    strcpy(info->remote_ip, "invalid");
-    strcpy(info->remote_name, "invalid");
-    if (getpeername(socket, (struct sockaddr*)&ss, &ss_len) == 0) {
-        if (ss.ss_family == AF_INET6) {
-            inet_ntop(AF_INET6, &(((struct sockaddr_in6*)&ss)->sin6_addr), info->remote_ip, sizeof(info->remote_ip));
-        } else if (ss.ss_family == AF_INET) {
-            inet_ntop(AF_INET, &(((struct sockaddr_in*)&ss)->sin_addr), info->remote_ip, sizeof(info->remote_ip));
-        }
-        getnameinfo((struct sockaddr*)&ss, sizeof(ss), info->remote_name, sizeof(info->remote_name), NULL, 0, NI_NAMEREQD);
-        sanitize_name(info->remote_name);
+    int err;
+    if (addr_len == 0 || (err = getnameinfo((struct sockaddr*)addr, addr_len,
+                remote_name, NI_MAXHOST, NULL, 0, NI_NAMEREQD)) != 0) {
+        remote_name[0] = '\0';
+        return;
     }
+    sanitize_name(remote_name);
 }
 
 /* Read SMTP command from client */
@@ -205,7 +219,8 @@ typedef struct {
     const char* hostname;
     int fd_in;
     int fd_out;
-    connection_info_t info;
+    char remote_ip[INET6_ADDRSTRLEN+1];
+    char remote_name[NI_MAXHOST];
 #ifdef HAVE_TLS
     mtls_t mtls;
 #endif /* HAVE_TLS */
@@ -217,13 +232,15 @@ typedef struct {
 void smtp_session_init(smtp_session_t* session,
         int log_to_syslog, const char* log_file,
         const char* hostname,
-        int fd_in, int fd_out)
+        int fd_in, int fd_out,
+        struct sockaddr_storage* addr, socklen_t addr_len)
 {
     log_open(log_to_syslog, log_file, &session->log);
     session->hostname = hostname;
     session->fd_in = fd_in;
     session->fd_out = fd_out;
-    get_connection_info(fd_in, &session->info);
+    get_remote_ip(addr, addr_len, session->remote_ip);
+    get_remote_name(addr, addr_len, session->remote_name);
 #ifdef HAVE_TLS
     mtls_clear(&session->mtls);
 #endif
@@ -914,9 +931,9 @@ int msmtpd_session(smtp_session_t* session,
         char rfc2822_timestamp[32];
         print_time_rfc2822(time(NULL), rfc2822_timestamp);
         fprintf(tmpf, "Received: from %s (", ehlo_name);
-        if (session->info.remote_name[0])
-            fprintf(tmpf, "%s ", session->info.remote_name);
-        fprintf(tmpf, "[%s])\r\n", session->info.remote_ip);
+        if (session->remote_name[0])
+            fprintf(tmpf, "%s ", session->remote_name);
+        fprintf(tmpf, "[%s])\r\n", session->remote_ip);
         if (session->tls_description)
             fprintf(tmpf, "\t(using %s)\r\n", session->tls_description);
         fprintf(tmpf, "\tby %s (msmtpd) with %s;\r\n\t%s\r\n",
@@ -1353,7 +1370,11 @@ int main(int argc, char* argv[])
     if (inetd) {
         /* Initialize session */
         smtp_session_t session;
-        smtp_session_init(&session, log_to_syslog, log_file, hostname, fileno(stdin), fileno(stdout));
+        struct sockaddr_storage addr;
+        socklen_t addr_len;
+        if (getpeername(fileno(stdin), (struct sockaddr*)&addr, &addr_len) != 0)
+            addr_len = 0;
+        smtp_session_init(&session, log_to_syslog, log_file, hostname, fileno(stdin), fileno(stdout), &addr, addr_len);
         int impose_auth_delay = 1; /* since we cannot keep track of auth failures in inetd mode */
         ret = msmtpd_session(&session,
                 tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
@@ -1431,8 +1452,9 @@ int main(int argc, char* argv[])
             while (atomic_load_explicit(&active_sessions_count, memory_order_relaxed) >= max_sessions) {
                 sleep(1);
             }
-            socklen_t client_len = ipv6 ? sizeof(sa6) : sizeof(sa4);
-            int conn_fd = accept(listen_fd, ipv6 ? (struct sockaddr*)&sa6 : (struct sockaddr*)&sa4, &client_len);
+            struct sockaddr_storage addr;
+            socklen_t addr_len = sizeof(addr);
+            int conn_fd = accept(listen_fd, (struct sockaddr *)&addr, &addr_len);
             if (conn_fd < 0) {
                 if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
                     /* resource exhaustion: wait a little before trying again */
@@ -1442,11 +1464,6 @@ int main(int argc, char* argv[])
                 continue;
             }
             net_set_io_timeout(conn_fd, SOCKET_TIMEOUT_SECONDS);
-            char client_ip_str[INET6_ADDRSTRLEN];
-            if (ipv6)
-                inet_ntop(AF_INET6, &sa6.sin6_addr, client_ip_str, sizeof(client_ip_str));
-            else
-                inet_ntop(AF_INET, &sa4.sin_addr, client_ip_str, sizeof(client_ip_str));
             atomic_fetch_add_explicit(&active_sessions_count, 1, memory_order_relaxed);
             pid_t pid = fork();
             if (pid == 0) {
@@ -1464,9 +1481,9 @@ int main(int argc, char* argv[])
                 signal(SIGTERM, SIG_IGN); /* A running session should not be terminated */
                 signal(SIGCHLD, SIG_DFL); /* Make popen()/pclose() work again */
                 smtp_session_t session;
-                smtp_session_init(&session, log_to_syslog, log_file, hostname, conn_fd, conn_fd);
+                smtp_session_init(&session, log_to_syslog, log_file, hostname, conn_fd, conn_fd, &addr, addr_len);
                 log_msg(&session.log, log_info, "connection from %s, active sessions %d (max %d), auth_delay=%s",
-                        client_ip_str, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
+                        session.remote_ip, atomic_load_explicit(&active_sessions_count, memory_order_relaxed),
                         max_sessions, impose_auth_delay ? "yes" : "no");
                 int ret = msmtpd_session(&session,
                         tls_cert_file, tls_key_file, tls_priorities, tls_starttls,
